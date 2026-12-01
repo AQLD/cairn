@@ -107,8 +107,9 @@ type Config struct {
 	// template (an overlay on its base's root) instead of each getting its
 	// own copy, where the host supports it: checked at Open, including that
 	// overlayfs reports a write that fails underneath it to the program's
-	// fsync (Linux 7.0's does not). cairnd turns it on by default; the zero
-	// Config leaves it off.
+	// fsync (Linux 7.0's does not). Off by default, in cairnd too: on some
+	// kernels a write from inside gVisor that fails underneath the shared
+	// layer still passes the program's fsync though this check passes (G9.9.9).
 	SharedTemplates bool
 	// Warm keeps this many workspaces per template created and started
 	// ahead of demand (the key "" is the default template); a create with

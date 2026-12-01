@@ -94,7 +94,7 @@ jobs:
         shell: bash
         run: |
           CAIRN_TEST_DOCKER_IMAGE=cairnd:ci go test -count=1 -v -timeout 15m ./acceptance \
-            -run 'TestEndGoals/G10_/G10.11_' 2>&1 | tee docker.log
-          # these must run here, never skip (`! grep` would not stop a set -e script)
+            -run 'TestEndGoals/G10_/G10.11_/G10.11.[123]_' 2>&1 | tee docker.log
+          # these must run here, never skip (G10.11.4+ are the native engine's, run in gvisor) (`! grep` would not stop a set -e script)
           if grep -E -- '--- SKIP' docker.log; then echo "G10.11 skipped in the docker job"; exit 1; fi
           grep -E -- '--- PASS: .*G10.11.1_' docker.log && grep -E -- '--- PASS: .*G10.11.2_' docker.log

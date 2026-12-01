@@ -191,8 +191,8 @@ func (e *Env) start() {
 		})
 	}
 	cfg.NoDiskImages = os.Getenv("CAIRN_TEST_DISK_IMAGES") == "0" // compare with plain folders
-	// as cairnd runs by default: workspaces share their template where the
-	// host allows it (a scenario's own configure still decides)
+	// as cairnd --shared-templates runs: workspaces share their template where
+	// the host allows it (a scenario's own configure still decides)
 	cfg.SharedTemplates = os.Getenv("CAIRN_TEST_SHARED_TEMPLATES") == "1"
 	tmpl := os.Getenv("CAIRN_TEST_TEMPLATE")
 	if tmpl != "" {

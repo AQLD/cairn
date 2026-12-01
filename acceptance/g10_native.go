@@ -282,14 +282,14 @@ func init() {
 		c := ne.client()
 		info, err := c.Info(e.Ctx)
 		e.Must(err)
-		if !info.Capabilities.SharedTemplates {
-			e.T.Fatal("cairnd with no flag does not share templates on a host that allows it")
+		if info.Capabilities.SharedTemplates {
+			e.T.Fatal("cairnd with no flag shares templates; it must not until a failed write under the shared layer always reaches the program's fsync (G9.9.9)")
 		}
-		ws, err := c.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "shared"})
+		ws, err := c.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "own-copy"})
 		e.Must(err)
 		e.Must(c.WriteFile(e.Ctx, ws.ID, "mine.txt", []byte("x")))
 		out, err := c.Run(e.Ctx, ws.ID, "cat", "/mine.txt")
 		e.Must(err)
-		Equal(e, "a file in a workspace on a shared template", strings.TrimSpace(out), "x")
+		Equal(e, "a file in a workspace with its own template copy", strings.TrimSpace(out), "x")
 	})
 }
