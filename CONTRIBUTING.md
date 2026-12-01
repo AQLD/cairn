@@ -24,6 +24,7 @@ Start with [ROADMAP.md](ROADMAP.md) (milestones E0–E5 and their gates) and [do
 | `cmd/cairn-init` | Process 1 inside every gVisor workspace: starts commands, reaps orphans, enforces the memory limit. Installed next to `cairnd`. |
 | `internal/tools/testplan` | Generates `docs/test-plan.md` from the catalog. |
 | `deploy/` | Host setup and pinned versions shared by every Linux host; DigitalOcean create/destroy; container image (`deploy/docker`) and Helm chart (`deploy/helm`). |
+| `examples/` | Runnable walkthroughs, each tested against real engines (e.g. `move-between-servers/`: a running agent moves to another server through object storage). |
 | `devenv/` | Local Linux VMs (Lima) and the `dev.sh` entry point, including the DigitalOcean session. |
 | `spike/` | E0 spike: drives `runsc` directly to save/restore real workloads. Throwaway. |
 

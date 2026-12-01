@@ -315,13 +315,16 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			return 1, err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tKIND\tSTATE\tSIZE\tCREATED\tPINNED")
-		for _, s := range svs {
-			pinned := ""
-			if s.Pinned {
-				pinned = "yes"
+		fmt.Fprintln(tw, "ID\tKIND\tSTATE\tSIZE\tCREATED\tPINNED\tUPLOADED")
+		yes := func(b bool) string {
+			if b {
+				return "yes"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", s.ID, s.Kind, s.State, s.Size, s.CreatedAt.Local().Format(time.DateTime), pinned)
+			return ""
+		}
+		for _, s := range svs {
+			// UPLOADED: a copy is in object storage (--save-store), so another server can resume it
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", s.ID, s.Kind, s.State, s.Size, s.CreatedAt.Local().Format(time.DateTime), yes(s.Pinned), yes(s.Uploaded))
 		}
 		return 0, tw.Flush()
 
