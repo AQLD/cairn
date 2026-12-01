@@ -94,10 +94,11 @@ func (le *localEngine) client() *client.Client {
 	return client.New(cfg.Endpoint, cfg.Token)
 }
 
-// localCounter starts a process that writes "PID N" to /tmp/c ten times a second.
+// localCounter starts a process that writes "PID N" to /tmp/c ten times a
+// second, renamed into place so a read never sees the file half written.
 func localCounter(e *Env, c *client.Client, ws string) (pid string, n int) {
 	e.T.Helper()
-	_, err := c.Run(e.Ctx, ws, "sh", "-c", `nohup sh -c 'n=0; while :; do n=$((n+1)); echo $$ $n > /tmp/c; sleep 0.1; done' >/dev/null 2>&1 &`)
+	_, err := c.Run(e.Ctx, ws, "sh", "-c", `nohup sh -c 'n=0; while :; do n=$((n+1)); echo $$ $n > /tmp/c.new; mv /tmp/c.new /tmp/c; sleep 0.1; done' >/dev/null 2>&1 &`)
 	e.Must(err)
 	time.Sleep(time.Second)
 	return readLocalCounter(e, c, ws)

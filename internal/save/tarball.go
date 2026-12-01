@@ -232,7 +232,14 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			if err := root.Mkdir(name, 0o700); errors.Is(err, fs.ErrExist) {
+				// already there: fine if it is a folder (a repeated entry); a
+				// file of that name (an earlier entry, maybe still being written
+				// by a writer) means the image is not a filesystem, as CheckTar says
+				if fi, lerr := root.Lstat(name); lerr != nil || !fi.IsDir() {
+					return fmt.Errorf("%w: %q is a folder and, earlier in the image, not one", ErrCorrupt, hdr.Name)
+				}
+			} else if err != nil {
 				return err
 			}
 			made[name] = true
