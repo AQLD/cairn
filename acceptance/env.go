@@ -307,6 +307,18 @@ func (e *Env) has(n spec.Need) (bool, string) {
 		}
 		_, err := exec.LookPath("runsc")
 		return err == nil, "runsc is not on PATH"
+	case spec.NeedSystemd:
+		if goruntime.GOOS != "linux" || os.Geteuid() != 0 {
+			return false, "needs Linux and root"
+		}
+		if _, err := os.Stat("/run/systemd/system"); err != nil {
+			return false, "systemd is not this machine's init"
+		}
+		if os.Getenv("CAIRN_TEST_TEMPLATE") == "" {
+			return false, "needs CAIRN_TEST_TEMPLATE: a rootfs tar for the engine's default template"
+		}
+		_, err := exec.LookPath("runsc")
+		return err == nil, "runsc is not on PATH"
 	case spec.NeedDocker:
 		if os.Getenv("CAIRN_TEST_DOCKER_IMAGE") == "" {
 			return false, "set CAIRN_TEST_DOCKER_IMAGE to an engine image (docker build -f deploy/docker/Dockerfile .)"

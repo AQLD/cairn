@@ -8,7 +8,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | --- | --- | --- | --- |
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
-| E2 | 34 | 1 | 1 |
+| E2 | 38 | 1 | 1 |
 | E3 | 132 | 3 | 2 |
 | E4 | 54 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
@@ -426,6 +426,11 @@ An operator can install, observe and upgrade Cairn without surprises. Gate: **E4
   - ✅ **G10.14.5** `setup --project` installs the project's dependencies and saves a clean baseline · E3 · needs isolation
   - ✅ **G10.14.6** `cairn run` copies the files a command wrote back into the project · E3
 - ✅ **G10.15** The CLI installs with one command, checked against the release's checksums · E3
+- 📂 **G10.17** A Linux server runs the engine as a service after one command · E2
+  - ✅ **G10.17.1** The server install leaves a running, enabled service that a workspace has been checked on · E2 · needs systemd
+  - ✅ **G10.17.2** Running the install again upgrades in place, keeping the token, workspaces and their processes · E2 · needs systemd
+  - ✅ **G10.17.3** Uninstalling keeps workspaces unless purged; purging leaves nothing · E2 · needs systemd
+  - ✅ **G10.17.4** A dry run of the server install changes nothing · E2 · needs systemd
 - ✅ **G10.16** The engine reports what its data really uses on disk, per workspace · E3
 
 ## G18 Every step can be rewound
