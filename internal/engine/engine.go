@@ -172,12 +172,17 @@ type Engine struct {
 	// overlayErr is why filesystems built on a base are copies rather than
 	// overlays on its shared root; nil if they are overlays.
 	overlayErr error
-	warm       warmState            // the warm pool (warm.go)
-	warmMu     sync.Mutex           // guards warm.gen
-	locks      map[string]*wsLock   // per workspace
-	activity   map[string]time.Time // last use per workspace, for pausing idle ones
-	ops        chan struct{}        // slots for heavy operations
-	running    sync.Map             // workspace/session -> struct{}: sessions running a cell
+	// hostOverlay is whether this host can mount overlays safely at all,
+	// whatever the flag: saves made while sharing restore on their shared
+	// root even after sharing is switched off. Checked on first need.
+	hostOverlayOnce sync.Once
+	hostOverlayErr  error
+	warm            warmState            // the warm pool (warm.go)
+	warmMu          sync.Mutex           // guards warm.gen
+	locks           map[string]*wsLock   // per workspace
+	activity        map[string]time.Time // last use per workspace, for pausing idle ones
+	ops             chan struct{}        // slots for heavy operations
+	running         sync.Map             // workspace/session -> struct{}: sessions running a cell
 
 	uploadKick   chan struct{}      // wakes the uploader
 	stopUploads  context.CancelFunc // ends it
@@ -362,12 +367,7 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 	} else if err := os.MkdirAll(filepath.Join(cfg.DataDir, "workspaces"), 0o700); err != nil {
 		e.overlayErr = err
 	} else {
-		e.overlayErr = disk.OverlaySupported(filepath.Join(cfg.DataDir, "workspaces"))
-		if e.overlayErr == nil {
-			// a kernel whose overlayfs hides failed writes from fsync would lose
-			// a workspace's data silently when its host volume fills
-			e.overlayErr = disk.OverlayReportsWriteErrors(filepath.Join(cfg.DataDir, "workspaces"))
-		}
+		e.overlayErr = e.hostOverlay()
 	}
 	if e.overlayErr != nil {
 		e.log.Info("each workspace gets its own copy of its template", "reason", e.overlayErr.Error())
@@ -1843,8 +1843,11 @@ func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec)
 	layer := m.Base != nil && e.overlayErr == nil
 	if m.Kind == save.Full {
 		// a checkpoint restores only onto the kind of filesystem it was taken on
+		// (sharing only switched off still restores it, on its shared root)
 		if m.Layered && !layer {
-			return time.Time{}, fmt.Errorf("%w: this full save was made where workspaces share their template's files, which this server cannot do (%v); restore it on such a server, or restore a quick save", ErrConflict, e.overlayErr)
+			if err := e.hostOverlay(); err != nil {
+				return time.Time{}, fmt.Errorf("%w: this full save was made where workspaces share their template's files, which this server cannot do (%v); restore it on such a server, or restore a quick save", ErrConflict, err)
+			}
 		}
 		layer = m.Layered
 	}
@@ -2303,6 +2306,26 @@ func (e *Engine) runtimeSpec(w *store.Workspace) (runtime.Spec, error) {
 func (e *Engine) workspaceDir(id string) string {
 	return filepath.Join(e.cfg.DataDir, "workspaces", id)
 }
+
+// hostOverlay reports nil if this host can mount overlays for workspaces
+// (folder renames working, failed writes reported to fsync), or why not.
+func (e *Engine) hostOverlay() error {
+	e.hostOverlayOnce.Do(func() {
+		dir := filepath.Join(e.cfg.DataDir, "workspaces")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			e.hostOverlayErr = err
+			return
+		}
+		e.hostOverlayErr = disk.OverlaySupported(dir)
+		if e.hostOverlayErr == nil {
+			// a kernel whose overlayfs hides failed writes from fsync would lose
+			// a workspace's data silently when its host volume fills
+			e.hostOverlayErr = disk.OverlayReportsWriteErrors(dir)
+		}
+	})
+	return e.hostOverlayErr
+}
+
 func (e *Engine) rootDir(id string) string { return filepath.Join(e.workspaceDir(id), "rootfs") }
 func (e *Engine) savesDir() string         { return filepath.Join(e.cfg.DataDir, "saves") }
 func (e *Engine) saveDir(id string) string { return filepath.Join(e.savesDir(), id) }

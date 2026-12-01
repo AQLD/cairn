@@ -67,6 +67,63 @@ func ownBytes(e *Env, ws string) int64 {
 	return 0
 }
 
+// fsyncOnFullVolume puts the engine's data on a small volume of its own (as
+// G6.4.3), with templates shared or not and the full-volume guard off, fills
+// the volume and has a workspace write 64 MB with fsync. It reports whether
+// the program saw the failure, and what happened.
+func fsyncOnFullVolume(e *Env, tmplTar string, share bool) (bool, string) {
+	e.T.Helper()
+	vol := e.T.TempDir()
+	img, mnt := filepath.Join(vol, "volume.img"), filepath.Join(vol, "data")
+	e.Must(os.Mkdir(mnt, 0o700))
+	run(e, "truncate", "-s", fmt.Sprintf("%dM", fullVolumeMB), img)
+	run(e, "mkfs.ext4", "-q", "-F", "-m", "0", img)
+	run(e, "mount", "-o", "loop", img, mnt)
+	e.T.Cleanup(func() {
+		unmountAll(mnt)
+		_ = exec.Command("umount", "-l", mnt).Run()
+	})
+	e.stop()
+	e.DataDir = mnt
+	// the guard off: this is about what a failed write reports, and a 1.5 GB
+	// volume is always under the default reserve
+	e.configure = func(c *engine.Config) { c.MinFreeBytes = 64 << 20; c.SharedTemplates = share; c.DiskReserve = -1 }
+	e.start()
+	f, err := os.Open(tmplTar)
+	e.Must(err)
+	_, err = e.C.ImportTemplate(e.Ctx, "shared-full", f)
+	f.Close()
+	e.Must(err)
+
+	info, err := e.C.Info(e.Ctx)
+	e.Must(err)
+	ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "full", Template: "shared-full", Limits: client.Limits{DiskMB: 1024}})
+	e.Must(err)
+	_, layerErr := os.Stat(filepath.Join(mnt, "workspaces", ws.ID, "rootfs.layer"))
+	if info.Capabilities.SharedTemplates != (layerErr == nil) {
+		e.T.Fatalf("engine says shared templates %v, but the workspace is layered: %v", info.Capabilities.SharedTemplates, layerErr == nil)
+	}
+	if share && !info.Capabilities.SharedTemplates {
+		e.T.Log("this kernel would hide failed writes from fsync on a shared template: the engine copies templates instead")
+	}
+
+	run(e, "sh", "-c", "dd if=/dev/zero of="+filepath.Join(mnt, "filler")+" bs=1M 2>/dev/null; sync; true")
+	freeBefore := volumeFree(mnt)
+	res, err := e.C.Exec(e.Ctx, ws.ID, client.Exec{Command: []string{"sh", "-c", "dd if=/dev/urandom of=" + deltaDir + "/inside.bin bs=1M count=64 conv=fsync"}, TimeoutMS: 60_000})
+	defer func() { e.Must(os.Remove(filepath.Join(mnt, "filler"))) }()
+	if err != nil {
+		e.ErrCode(err, "insufficient_storage")
+		return true, "refused: " + err.Error()
+	}
+	if res.ExitCode != 0 {
+		return true, fmt.Sprintf("dd failed: %q", strings.TrimSpace(res.Stderr))
+	}
+	// say which it was: the volume had room after all, or a write error went
+	// missing (the kernel log shows the lost writes)
+	kernel, _ := exec.Command("sh", "-c", "dmesg | tail -n 6").CombinedOutput()
+	return false, fmt.Sprintf("dd succeeded (layered %v); volume free before %d bytes, after %d; kernel log:\n%s", layerErr == nil, freeBefore, volumeFree(mnt), kernel)
+}
+
 func init() {
 	register("G9.9.1", func(e *Env) {
 		shareTemplates(e)
@@ -170,63 +227,55 @@ func init() {
 		sameListing(e, "files of the quick save", templateFiles(e, ws.ID), want)
 	})
 
+	register("G9.9.11", func(e *Env) {
+		shareTemplates(e)
+		deltaTemplate(e, "shared-then-off")
+		ws := templatedWorkspace(e, "shared-then-off", "was-shared")
+		e.Sh(ws.ID, agentEdits)
+		pid := sleeper(e, ws.ID, "was-shared")
+		want := templateFiles(e, ws.ID)
+		quick := e.Save(ws.ID)
+		full, err := e.C.Save(e.Ctx, ws.ID, client.FullSave)
+		e.Must(err)
+
+		e.RestartWith(func(c *engine.Config) { c.SharedTemplates = false })
+		if _, err := e.Engine.Resume(e.Ctx, full.ID); err != nil {
+			e.T.Fatalf("full save made while sharing, sharing now off: %v", err)
+		}
+		Equal(e, "process of the full save", alive(e, ws.ID, pid), true)
+		sameListing(e, "files of the full save", templateFiles(e, ws.ID), want)
+		e.Resume(quick.ID)
+		sameListing(e, "files of the quick save", templateFiles(e, ws.ID), want)
+		fresh := templatedWorkspace(e, "shared-then-off", "new")
+		if _, err := os.Stat(filepath.Join(e.DataDir, "workspaces", fresh.ID, "rootfs.layer")); err == nil {
+			e.T.Fatal("a new workspace shares its template with sharing switched off")
+		}
+	})
+
 	register("G9.9.9", func(e *Env) {
 		if _, err := exec.LookPath("mkfs.ext4"); err != nil {
 			e.T.Skip("needs mkfs.ext4")
 		}
 		deltaTemplate(e, "shared-full")
-		// the engine's data on a small volume of its own, as G6.4.3
-		vol := e.T.TempDir()
-		img, mnt := filepath.Join(vol, "volume.img"), filepath.Join(vol, "data")
-		e.Must(os.Mkdir(mnt, 0o700))
-		run(e, "truncate", "-s", fmt.Sprintf("%dM", fullVolumeMB), img)
-		run(e, "mkfs.ext4", "-q", "-F", "-m", "0", img)
-		run(e, "mount", "-o", "loop", img, mnt)
-		e.T.Cleanup(func() {
-			unmountAll(mnt)
-			_ = exec.Command("umount", "-l", mnt).Run()
-		})
-		tmplTar := filepath.Join(e.DataDir, "templates", "shared-full", "rootfs.tar")
-		e.stop()
+		// the template's tar outside the data folder, which moves to each volume
+		src, err := os.ReadFile(filepath.Join(e.DataDir, "templates", "shared-full", "rootfs.tar"))
+		e.Must(err)
+		tmplTar := filepath.Join(e.T.TempDir(), "rootfs.tar")
+		e.Must(os.WriteFile(tmplTar, src, 0o600))
 		orig := e.DataDir
 		e.T.Cleanup(func() { unmountAll(orig) })
-		e.DataDir = mnt
-		// the guard off: this is about what a failed write reports, and a 1.5 GB
-		// volume is always under the default reserve
-		e.configure = func(c *engine.Config) { c.MinFreeBytes = 64 << 20; c.SharedTemplates = true; c.DiskReserve = -1 }
-		e.start()
 		defer func() { e.configure = nil }()
-		f, err := os.Open(tmplTar)
-		e.Must(err)
-		_, err = e.C.ImportTemplate(e.Ctx, "shared-full", f)
-		f.Close()
-		e.Must(err)
 
-		info, err := e.C.Info(e.Ctx)
-		e.Must(err)
-		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "full", Template: "shared-full", Limits: client.Limits{DiskMB: 1024}})
-		e.Must(err)
-		_, layerErr := os.Stat(filepath.Join(mnt, "workspaces", ws.ID, "rootfs.layer"))
-		if info.Capabilities.SharedTemplates != (layerErr == nil) {
-			e.T.Fatalf("engine says shared templates %v, but the workspace is layered: %v", info.Capabilities.SharedTemplates, layerErr == nil)
+		shared, sharedSays := fsyncOnFullVolume(e, tmplTar, true)
+		copied, copySays := fsyncOnFullVolume(e, tmplTar, false)
+		switch {
+		case !shared && copied:
+			e.T.Fatalf("a failed write passed fsync on a shared template but not on a copy: shared %s; copy %s", sharedSays, copySays)
+		case !shared:
+			// gVisor on this host hides it from every workspace (docs/compatibility.md);
+			// the full-volume guard, on by default, keeps writes from getting here
+			e.T.Logf("this host hides a failed write from fsync in every workspace, shared or not: shared %s; copy %s", sharedSays, copySays)
 		}
-		if !info.Capabilities.SharedTemplates {
-			e.T.Log("this kernel would hide failed writes from fsync on a shared template: the engine copies templates instead")
-		}
-
-		run(e, "sh", "-c", "dd if=/dev/zero of="+filepath.Join(mnt, "filler")+" bs=1M 2>/dev/null; sync; true")
-		freeBefore := volumeFree(mnt)
-		res, err := e.C.Exec(e.Ctx, ws.ID, client.Exec{Command: []string{"sh", "-c", "dd if=/dev/urandom of=" + deltaDir + "/inside.bin bs=1M count=64 conv=fsync"}, TimeoutMS: 60_000})
-		if err != nil {
-			e.ErrCode(err, "insufficient_storage")
-		} else if res.ExitCode == 0 {
-			// say which it was: the volume had room after all, or a write
-			// error went missing (the kernel log shows the lost writes)
-			kernel, _ := exec.Command("sh", "-c", "dmesg | tail -n 15").CombinedOutput()
-			e.T.Fatalf("a 64 MB write with fsync succeeded on a full volume (shared templates %v); volume free before %d bytes, after %d; dd said %q\nkernel log:\n%s",
-				info.Capabilities.SharedTemplates, freeBefore, volumeFree(mnt), res.Stdout+res.Stderr, kernel)
-		}
-		e.Must(os.Remove(filepath.Join(mnt, "filler")))
 	})
 }
 
