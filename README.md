@@ -29,6 +29,8 @@ Cairn is an open-source engine that gives each AI agent a private Linux workspac
 
 See it: [move a running agent to another server](examples/move-between-servers/). A full save goes to object storage, the first server is wiped, and the second brings back the same process with its memory intact, in under 2 seconds.
 
+How the pieces fit together, on one page: [docs/architecture.md](docs/architecture.md).
+
 ## Use cases
 
 - **Your coding agent picks up where it left off.** Files, installed tools and the running app are saved when the agent stops. Tomorrow it continues instead of starting over.
