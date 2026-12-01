@@ -39,6 +39,21 @@ devenv/dev.sh shell
 sudo devenv/accept-runsc.sh "$PWD" -run TestEndGoals/G3   # extra args go to go test
 ```
 
+## Your own Linux machines
+
+Cairn is open source, so if you have Linux machines of your own (a spare server, a mini PC, a cloud VM), testing on them is welcome and finds what the VMs can't: other CPUs and kernels, real disks and networks, a standby server that is already running when another one saves. A bug that a pair of mini PCs found this way is now scenario G7.17.4.
+
+Any Ubuntu 24.04 machine, x86_64 or arm64, works. The scenarios run as root and use loop devices, mounts, cgroups and firewall rules for the workspaces they create, and clean them up; still, prefer a machine you don't depend on.
+
+```sh
+sudo deploy/host-setup.sh                                # gVisor, Docker and Go as pinned in deploy/versions.env
+sudo devenv/accept-runsc.sh "$PWD" -run 'TestEndGoals/G7_'    # one goal on gVisor (drop -run for the whole suite)
+```
+
+To try the released engine the way a user would instead, install it as a service on two machines and move a running workspace between them through an S3-compatible bucket: see [examples/move-between-servers](../examples/move-between-servers/) (`install.sh --server` on each, `sudo cairn-uninstall.sh --purge` to remove).
+
+Numbers from real hardware help most: open an issue with the machine (CPU, memory, disk, kernel), what you ran, and what it printed.
+
 ## DigitalOcean: one paid hour, used fully
 
 Queue work locally until it passes and `devenv/dev.sh rehearse` (the same session on the local VMs) is clean, then rent the droplets for one sitting:
