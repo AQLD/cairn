@@ -88,6 +88,20 @@ See [docs/agents.md](docs/agents.md) for each agent, the MCP tools and other MCP
 
 For working on Cairn itself there is also a `host` runtime (`make run`) that runs commands directly on your machine with **no isolation** and no full saves; use it only with code you trust.
 
+## Run it on a Linux server
+
+One command on a Linux server with systemd and cgroup v2 (tested on Ubuntu 24.04; x86_64 or arm64) installs gVisor, the engine as a service and the CLI, then checks it by running a command in a workspace:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AQLD/cairn/main/install.sh | sudo sh -s -- --server
+```
+
+Every download is checked: Cairn's against the release's SHA256SUMS (and its signature, when `cosign` is installed), gVisor's against its published SHA-512. The engine listens on `127.0.0.1:7420`; its token and flags are in `/etc/cairn/cairnd.env`, its data in `/var/lib/cairn`, its log in `journalctl -u cairnd`. The user who ran `sudo` can use `cairn` straight away.
+
+- **Upgrade:** run the same command again. Settings, the token, workspaces and their running processes are kept (the engine pauses them while it restarts).
+- **Options:** `--version v0.3.1`, `--listen 0.0.0.0:7420` (then put TLS in front, or set `--tls-cert`/`--tls-key` in `cairnd.env`), `--data DIR`, `--save-store s3://…`, `--template NAME=IMAGE` or `NAME=/path/rootfs.tar` for servers without registry access, `--dry-run` to see every step first.
+- **Remove:** `sudo cairn-uninstall.sh` keeps workspaces and saves for a reinstall; `--purge` deletes them too.
+
 ## What it does
 
 - Workspaces with CPU, memory and disk limits, started from templates or registry images

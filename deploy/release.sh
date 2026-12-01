@@ -30,10 +30,13 @@ for target in $targets; do
 	[[ $os == linux ]] && cmds="./cmd/cairn ./cmd/cairnd ./cmd/cairn-init"
 	(cd "$repo" && GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildVersion=$ver" -o "$dir/" $cmds)
 	cp "$repo/LICENSE" "$repo/README.md" "$dir/"
+	# the gVisor release this one is tested with, for install.sh --server
+	[[ $os == linux ]] && cp "$repo/deploy/versions.env" "$dir/"
 	bins=()
 	for b in cairn cairnd cairn-init; do [[ -f $dir/$b ]] && bins+=("$dir/$b"); done
 	"$sbomtool" -name cairn -version "$ver" "${bins[@]}" > "$out/$name.cdx.json"
-	tar -C "$work" -czf "$out/$name.tar.gz" "$name"
+	# no macOS extended attributes in the archive (a release built on a Mac)
+	COPYFILE_DISABLE=1 tar --no-xattrs -C "$work" -czf "$out/$name.tar.gz" "$name"
 done
 (cd "$out" && { if command -v sha256sum >/dev/null; then sha256sum ./*.tar.gz ./*.cdx.json; else shasum -a 256 ./*.tar.gz ./*.cdx.json; fi; } | sed 's#  \./#  #' > SHA256SUMS)
 echo "release $ver in $out" >&2
