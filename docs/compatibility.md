@@ -44,6 +44,12 @@ Programs whose threads contend on locks many thousands of times a second (CPytho
 
 **What to do:** prefer `multiprocessing` or `concurrent.futures.ProcessPoolExecutor` for CPU-bound parallel Python.
 
+### A full host volume can go unreported to fsync on some hosts
+
+Workspace disks are sparse images on the server's data volume. If that volume itself runs out of space, a program's `fsync` inside a workspace can return success even though its data never reached the disk, while the same write made outside gVisor fails as it should. On GitHub's x86 runners (Linux 7.0, gVisor 20261005) this happens every time, for every workspace, whether it shares its template or not; on the arm64 dev hosts (Linux 6.8) the program is told. A workspace's own disk limit is a different case: a workspace that fills its own disk gets "no space left" as usual.
+
+**What to do:** keep the full-volume guard on (the default, `cairnd --disk-reserve-mb`). Below the reserve, workspace writes wait until there is room instead of failing, so a program's data is never lost to a full volume. Alert on free space well above the reserve.
+
 ## What works
 
 Tested under gVisor through Cairn: git, pip and venv, npm, gcc, Go, `make -j`, SQLite in WAL mode, Python multiprocessing and shared memory, Node worker threads, `/proc`, Unix sockets, HTTPS, archives, ripgrep, ssh-keygen, `fs.watch` and inotify, IPv6, large fsync-heavy writes, signals and threads. Headless Chromium, a Node dev server, a Python process with open files and a package install in progress all resume from a full save with the same processes.

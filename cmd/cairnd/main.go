@@ -65,7 +65,7 @@ func run() error {
 	leaseTTL := flag.Duration("lease-ttl", engine.DefaultLeaseTTL, "with --save-store: how long this server's claim on a workspace lasts without renewal; another server adopts the workspace only after it runs out (servers' clocks must agree well within it)")
 	runQuota := flag.Duration("run-quota", 0, "run-time quota of workspaces created without one: at it they pause, work saved, until it is raised (0: none)")
 	warm := flag.Int("warm", 0, "keep N workspaces of the default template created and started ahead of demand, so creates return at once (0: off)")
-	diskReserveMB := flag.Int64("disk-reserve-mb", engine.DefaultDiskReserve>>20, "below this much free space on the data volume, workspace disks turn read-only until there is room (writes fail at once instead of being lost); 0 turns this off")
+	diskReserveMB := flag.Int64("disk-reserve-mb", engine.DefaultDiskReserve>>20, "below this much free space on the data volume, workspace filesystems are frozen until there is room: programs' writes wait, API writes are refused (insufficient_storage), nothing is lost; 0 turns this off (a full volume can then lose writes a program was told were saved)")
 	diskImages := flag.Bool("disk-images", true, "enforce workspace disk sizes with an ext4 image per workspace (needs root, mkfs.ext4 and loop devices)")
 	var imports templateImports
 	flag.Var(&imports, "import-template", "NAME=ROOTFS.tar to import at startup if missing or changed (repeatable)")

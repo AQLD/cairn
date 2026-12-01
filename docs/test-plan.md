@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
 | E2 | 34 | 1 | 1 |
-| E3 | 131 | 3 | 2 |
+| E3 | 132 | 3 | 2 |
 | E4 | 54 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -361,6 +361,7 @@ Save, resume and copy are quick, and enough workspaces fit on a server for the e
   - ✅ **G9.9.6** A disk limit applies to a workspace's own changes · E3 · needs shared_templates, disk_limits, in_process
   - ✅ **G9.9.7** A crash while a template's shared files or a workspace on them are being built leaves nothing half-made · E3 · needs shared_templates, in_process
   - ✅ **G9.9.8** Saves made before workspaces shared their template still restore, processes included · E3 · needs shared_templates, full_save, persistent_processes, in_process
+  - ✅ **G9.9.11** Saves made while workspaces shared their template still restore after sharing is switched off · E3 · needs shared_templates, full_save, persistent_processes, in_process
   - ✅ **G9.9.9** A write that cannot reach the disk fails the program's fsync on a shared template, as on a copy · E3 · needs shared_templates, in_process
   - ✅ **G9.9.10** cairnd shares templates by default where the host allows it · E2 · needs native_up, shared_templates
 - 📂 **G9.10** A create returns at once from a warm pool · E3
