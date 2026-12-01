@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 132 | 3 | 2 |
+| E3 | 133 | 3 | 2 |
 | E4 | 54 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -318,6 +318,7 @@ However the engine stops, it comes back knowing every workspace and save, and ne
 - 📂 **G7.17** A lost server's workspace comes back elsewhere under its own ID when the caller says that server is gone · E3
   - ✅ **G7.17.1** Resuming with adopt brings the workspace back under its own ID and name, files and processes · E3 · needs in_process
   - ✅ **G7.17.2** Resuming without adopt is refused and says how to go on · E3 · needs in_process
+  - ✅ **G7.17.4** A server already running adopts a save uploaded after it started · E3 · needs in_process
   - ✅ **G7.17.3** A workspace deleted on this server is never adopted back · E3
 - ✅ **G7.7** A lost server's workspaces resume elsewhere from their last save · E5 · needs in_process
 - 📂 **G7.8** A workspace never runs on two servers at once · E5

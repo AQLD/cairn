@@ -1646,6 +1646,13 @@ func (e *Engine) readySave(ctx context.Context, saveID string) (*store.Save, *sa
 // not here, and verifies every byte of it and of its base.
 func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, *save.Manifest, error) {
 	sv, err := e.store.GetSave(ctx, saveID)
+	if errors.Is(err, store.ErrNotFound) {
+		// another server may have uploaded it after this one started
+		if lerr := e.learnRemote(ctx, saveID); lerr != nil {
+			return nil, nil, lerr
+		}
+		sv, err = e.store.GetSave(ctx, saveID)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

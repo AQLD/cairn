@@ -269,6 +269,7 @@ var Catalog = []Scenario{
 				Children: []Scenario{
 					{ID: "G7.17.1", Title: "Resuming with adopt brings the workspace back under its own ID and name, files and processes", Proves: "A server that knows the workspace only from the bucket re-creates it from its save, once the lost server's lease has run out (G7.8): the same ID, name, files and (from a full save) running processes.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G7.17.2", Title: "Resuming without adopt is refused and says how to go on", Proves: "Without being asked, a workspace known only from the bucket is never taken over (its server may still run it): the error names adopt and copy, and nothing is created.", Milestone: E3, Needs: []Need{NeedInProcess}},
+					{ID: "G7.17.4", Title: "A server already running adopts a save uploaded after it started", Proves: "Server B is up before server A saves; once A is lost, B resumes A's workspace (and copies the save) from the bucket without a restart or a resync, as in a real failover; a save ID the bucket does not have is still not_found.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G7.17.3", Title: "A workspace deleted on this server is never adopted back", Proves: "Resume with adopt of a save whose workspace was deleted here is refused; copying it still works.", Milestone: E3},
 				}},
 			{ID: "G7.7", Title: "A lost server's workspaces resume elsewhere from their last save", Proves: "Losing a server loses at most the work since the last save.", Milestone: E5, Needs: []Need{NeedInProcess}},

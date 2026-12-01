@@ -9,9 +9,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/AQLD/cairn/internal/objstore"
 	"github.com/AQLD/cairn/internal/save"
 	"github.com/AQLD/cairn/internal/store"
 )
@@ -288,9 +290,7 @@ func (e *Engine) importRemote(ctx context.Context) error {
 			e.log.Error("save in object storage unreadable; skipped", "save", id, "err", err)
 			continue
 		}
-		sv := store.Save{ID: id, WorkspaceID: m.WorkspaceID, Kind: string(m.Kind), State: store.SaveReady,
-			Size: m.Size(), CreatedAt: m.CreatedAt, Uploaded: true}
-		if err := e.store.CreateSave(ctx, sv); err != nil {
+		if err := e.recordRemote(ctx, id, m); err != nil {
 			return err
 		}
 		n++
@@ -298,6 +298,43 @@ func (e *Engine) importRemote(ctx context.Context) error {
 	if n > 0 {
 		e.log.Info("learned saves from object storage", "count", n, "store", e.cfg.Objects.String())
 	}
+	return nil
+}
+
+// recordRemote records a complete save found in object storage as one of
+// this engine's saves (its files are fetched when it is first used).
+func (e *Engine) recordRemote(ctx context.Context, id string, m *save.Manifest) error {
+	sv := store.Save{ID: id, WorkspaceID: m.WorkspaceID, Kind: string(m.Kind), State: store.SaveReady,
+		Size: m.Size(), CreatedAt: m.CreatedAt, Uploaded: true}
+	return e.store.CreateSave(ctx, sv)
+}
+
+// saveIDs is what newID makes for saves; anything else never reaches the bucket.
+var saveIDs = regexp.MustCompile(`^sv_[0-9a-f]{16}$`)
+
+// learnRemote looks for one save this engine does not know in object
+// storage, and records it if it is there and complete. The engine reads the
+// bucket's saves only when it opens, so without this a server already running
+// (a standby) could not resume or copy a save another server uploaded later,
+// which is the failover case. ErrNotFound if the bucket has no such save.
+func (e *Engine) learnRemote(ctx context.Context, id string) error {
+	if !e.remoteOn() || !saveIDs.MatchString(id) {
+		return ErrNotFound
+	}
+	m, err := e.remoteManifest(ctx, id)
+	if err != nil {
+		if errors.Is(err, objstore.ErrNotFound) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("look for save %s in object storage: %w", id, err)
+	}
+	if err := e.recordRemote(ctx, id, m); err != nil {
+		if _, gerr := e.store.GetSave(ctx, id); gerr == nil {
+			return nil // learned meanwhile, by a concurrent request or the uploader
+		}
+		return err
+	}
+	e.log.Info("learned a save from object storage", "save", id, "workspace", m.WorkspaceID)
 	return nil
 }
 
