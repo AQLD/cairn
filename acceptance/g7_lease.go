@@ -162,6 +162,31 @@ func init() {
 		}
 	})
 
+	register("G7.17.4", func(e *Env) {
+		srv := leasedStore(e)
+		// both running before the save exists, as standby servers are
+		b, other := startPeer(e, srv), startPeer(e, srv)
+		ws := e.Workspace("saved-after-b-started")
+		e.Write(ws.ID, "work.txt", "made on A")
+		sv := e.Save(ws.ID)
+		e.Must(e.Engine.SyncRemote(e.Ctx)) // A uploads; B is never told
+		loseServer(e)
+		b.clock.Advance(2 * testLease)
+
+		got, err := b.c.ResumeWith(e.Ctx, sv.ID, client.ResumeOptions{Adopt: true})
+		e.Must(err)
+		Equal(e, "adopted under its own ID", got.ID, ws.ID)
+		Equal(e, "files on B", readOn(e, b, ws.ID, "work.txt"), "made on A")
+
+		// and copied on a server that also started before it was uploaded
+		copies, err := other.c.Copy(e.Ctx, sv.ID, 1)
+		e.Must(err)
+		Equal(e, "a copy of it", readOn(e, other, copies[0].ID, "work.txt"), "made on A")
+
+		_, err = b.c.ResumeWith(e.Ctx, "sv_0000000000000000", client.ResumeOptions{Adopt: true})
+		e.ErrCode(err, "not_found")
+	})
+
 	register("G7.8.3", func(e *Env) {
 		srv, ws, sv := leasedWorkspace(e)
 		loseServer(e)
