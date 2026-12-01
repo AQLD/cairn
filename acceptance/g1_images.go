@@ -3,6 +3,7 @@ package acceptance
 import (
 	"archive/tar"
 	"strings"
+	"time"
 
 	"github.com/AQLD/cairn/client"
 	"github.com/AQLD/cairn/internal/oci/ocitest"
@@ -68,4 +69,26 @@ func init() {
 		Equal(e, "new workspace gets v2", e.Read(ws2.ID, "etc/team-release"), "v2\n")
 		Equal(e, "existing workspace keeps v1", e.Read(ws.ID, "etc/team-release"), "v1\n")
 	})
+
+	register("G1.10.6", func(e *Env) {
+		reg := ocitest.New()
+		defer reg.Close()
+		// symbolic links as Debian-based images are full of (bin -> usr/bin)
+		reg.Push("team/links", "v1", false, ocitest.Layer(
+			ocitest.Entry{Name: "usr/", Type: tar.TypeDir},
+			ocitest.Entry{Name: "usr/bin/", Type: tar.TypeDir},
+			ocitest.Entry{Name: "usr/bin/tool", Body: "#!/bin/sh\n", Mode: 0o755},
+			ocitest.Entry{Name: "bin", Type: tar.TypeSymlink, Linkname: "usr/bin"},
+			ocitest.Entry{Name: "usr/bin/tool-link", Type: tar.TypeSymlink, Linkname: "tool"},
+		))
+		image := reg.Host() + "/team/links:v1"
+		first, err := e.C.PullTemplate(e.Ctx, "links-a", client.PullTemplate{Image: image, Insecure: true})
+		e.Must(err)
+		time.Sleep(1100 * time.Millisecond) // a later pull, as on another server or another day
+		second, err := e.C.PullTemplate(e.Ctx, "links-b", client.PullTemplate{Image: image, Insecure: true})
+		e.Must(err)
+		Equal(e, "image digest", second.ImageDigest, first.ImageDigest)
+		Equal(e, "template SHA-256 of a second pull of the same image", second.SHA256, first.SHA256)
+	})
+
 }
