@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/AQLD/cairn/internal/save"
 )
 
 // layerCompression is how a layer's blob is compressed: "gzip" or "".
@@ -186,6 +188,11 @@ func (a *applier) apply(tr *tar.Reader) error {
 				if err := a.root.Lchown(name, hdr.Uid, hdr.Gid); err != nil {
 					return err
 				}
+			}
+			// the image's time, not the pull's: the same image must give the
+			// same template bytes on every server and every day (G1.10.6)
+			if err := save.Lchtimes(a.root, name, hdr.ModTime); err != nil {
+				return err
 			}
 		case tar.TypeLink:
 			target := path.Clean(strings.TrimPrefix(hdr.Linkname, "./"))

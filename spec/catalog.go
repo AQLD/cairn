@@ -34,6 +34,7 @@ var Catalog = []Scenario{
 					{ID: "G1.10.3", Title: "Unknown templates and unusable archives are refused", Milestone: E3},
 					{ID: "G1.10.4", Title: "Re-importing a template does not change existing workspaces", Milestone: E3},
 					{ID: "G1.10.5", Title: "A template is built from a container image in a private registry", Milestone: E3, Needs: []Need{NeedInProcess}},
+					{ID: "G1.10.6", Title: "The same image gives the same template, byte for byte, whenever and wherever it is pulled", Proves: "Pulling one image twice, seconds apart (as two servers do), gives templates with the same SHA-256, symbolic links included, so a workspace moving between servers that pulled it needs no second copy of its base.", Milestone: E3, Needs: []Need{NeedInProcess}},
 				}},
 			{ID: "G1.12", Title: "An app and its database stay connected across a full save", Proves: "Connections between processes inside the workspace (loopback TCP, unix sockets) survive save and resume; only connections to the outside world are reset.", Milestone: E1, Needs: []Need{NeedFullSave, NeedPersistent}},
 			{ID: "G1.13", Title: "A file written through the API is seen whole by the workspace's programs", Proves: "Programs inside see a file's new content and size at once, even a file they have read before (the API writes the folder the sandbox serves).", Milestone: E1},

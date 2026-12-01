@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 133 | 3 | 2 |
+| E3 | 134 | 3 | 2 |
 | E4 | 54 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -135,6 +135,7 @@ Work done in a workspace is still there, exactly as it was, after a save and res
   - ✅ **G1.10.3** Unknown templates and unusable archives are refused · E3
   - ✅ **G1.10.4** Re-importing a template does not change existing workspaces · E3
   - ✅ **G1.10.5** A template is built from a container image in a private registry · E3 · needs in_process
+  - ✅ **G1.10.6** The same image gives the same template, byte for byte, whenever and wherever it is pulled · E3 · needs in_process
 - ✅ **G1.12** An app and its database stay connected across a full save · E1 · needs full_save, persistent_processes
 - ✅ **G1.13** A file written through the API is seen whole by the workspace's programs · E1
 - ✅ **G1.14** A project folder goes into a workspace and comes back unchanged · E3

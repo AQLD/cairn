@@ -295,6 +295,8 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 			if err := meta(name, hdr, mode); err != nil {
 				return err
 			}
+			// its own time, as for files: a restored filesystem matches the saved one
+			_ = Lchtimes(root, name, hdr.ModTime)
 		case tar.TypeLink:
 			// Hard links (common in images: perl, git, coreutils) point at an entry
 			// already extracted; os.Root keeps both ends inside dir.
