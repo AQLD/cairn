@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,8 +30,23 @@ import (
 	"github.com/AQLD/cairn/client"
 )
 
-// DefaultImage is the published engine image.
-const DefaultImage = "ghcr.io/aqld/cairnd:latest"
+// engineRepo is where releases publish the engine image: :X.Y.Z for each
+// release tag, :latest from main.
+const engineRepo = "ghcr.io/aqld/cairnd"
+
+// defaultImage is the engine image this CLI starts: the one released with it
+// (a release CLI must not get whatever main last published, nor an engine
+// older than itself), else :latest for development builds.
+func defaultImage() string { return imageFor(version()) }
+
+func imageFor(v string) string {
+	if releaseVersion.MatchString(v) {
+		return engineRepo + ":" + strings.TrimPrefix(v, "v")
+	}
+	return engineRepo + ":latest"
+}
+
+var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // localImage is what `cairn up --build` tags.
 const localImage = "cairnd:local"
@@ -60,7 +76,7 @@ func cmdUp(ctx context.Context, args []string) (int, error) {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	fs.StringVar(&o.name, "name", "cairn", "container name (its data volume is NAME-data)")
 	fs.IntVar(&o.port, "port", 7420, "port on 127.0.0.1 for the engine's API")
-	fs.StringVar(&o.image, "image", DefaultImage, "engine image")
+	fs.StringVar(&o.image, "image", defaultImage(), "engine image")
 	fs.BoolVar(&o.build, "build", false, "build the image from this checkout of the Cairn repository instead of pulling it")
 	fs.StringVar(&o.template, "template", "python=python:3.12-slim", "NAME=IMAGE pulled on first start (or, with --native, NAME=ROOTFS.tar imported) and used for workspaces created without a template (empty: none)")
 	fs.BoolVar(&o.native, "native", false, "Linux: run cairnd straight on this host (as root, gVisor's runsc on PATH) instead of in Docker (the default there, when it can)")
@@ -223,7 +239,7 @@ func runEngine(ctx context.Context, o *upOptions, token string) error {
 	}
 	_, _ = docker(ctx, "rm", "-f", o.name) // docker run may leave it "created"
 	hint := ""
-	if !o.build && o.image == DefaultImage {
+	if !o.build && o.image == defaultImage() {
 		if _, rerr := repoRoot(); rerr == nil {
 			hint = "\n(in a checkout of the repository, `cairn up --build` builds the image locally)"
 		}
