@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.2; }
+    .host { fill: none; stroke: #57606a; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .sand { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.2; }
+    .store { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.2; }
+    .t { fill: #1f2328; font-size: 13px; }
+    .h { fill: #1f2328; font-size: 15px; font-weight: 600; }
+    .s { fill: #57606a; font-size: 12px; }
+    .m { fill: #1f2328; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .a { stroke: #57606a; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+    .ah { fill: #57606a; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #6e7681; }
+      .host { stroke: #8b949e; }
+      .sand { fill: #0c2d4a; stroke: #4493f8; }
+      .store { fill: #2e2410; stroke: #d29922; }
+      .t, .h, .m { fill: #e6edf3; }
+      .s { fill: #8b949e; }
+      .a { stroke: #8b949e; }
+      .ah { fill: #8b949e; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="1000" height="640"/>
+
+  <!-- callers -->
+  <rect class="box" x="20" y="40" width="160" height="200" rx="8"/>
+  <text class="h" x="36" y="66">Callers</text>
+  <text class="t" x="36" y="94">cairn CLI</text>
+  <text class="t" x="36" y="118">cairn mcp</text>
+  <text class="s" x="36" y="134">(Claude Code, Codex,</text>
+  <text class="s" x="36" y="149">Cursor, pi)</text>
+  <text class="t" x="36" y="174">Python SDK</text>
+  <text class="t" x="36" y="198">your app (REST)</text>
+  <text class="s" x="36" y="224">token or API key, TLS</text>
+  <path class="a" d="M180,140 L238,140"/>
+
+  <!-- server -->
+  <rect class="host" x="200" y="16" width="540" height="608" rx="10"/>
+  <text class="s" x="216" y="34">one Linux server (or a privileged container: cairn up, Helm)</text>
+
+  <!-- cairnd -->
+  <rect class="box" x="240" y="48" width="480" height="180" rx="8"/>
+  <text class="h" x="256" y="74">cairnd: one static Go binary</text>
+  <text class="t" x="256" y="100">REST API</text>
+  <text class="s" x="256" y="116">workspaces, files, exec, saves</text>
+  <text class="t" x="256" y="144">Engine</text>
+  <text class="s" x="256" y="160">create · save · resume · copy · pause</text>
+  <text class="s" x="256" y="176">crash recovery: state before action</text>
+  <text class="t" x="500" y="100">State (SQLite, WAL)</text>
+  <text class="s" x="500" y="116">every change recorded before it is done</text>
+  <text class="t" x="500" y="144">Egress proxy</text>
+  <text class="s" x="500" y="160">allow-lists; secrets swapped in</text>
+  <text class="s" x="500" y="176">only on requests to their hosts</text>
+  <text class="s" x="256" y="212">drives gVisor's runsc directly (no Docker): create, checkpoint, restore</text>
+
+  <!-- sandboxes -->
+  <path class="a" d="M480,228 L480,256"/>
+  <rect class="sand" x="240" y="260" width="230" height="150" rx="8"/>
+  <text class="h" x="254" y="284">Workspace (gVisor sandbox)</text>
+  <text class="t" x="254" y="308">cairn-init, process 1</text>
+  <text class="s" x="254" y="324">starts commands, reaps, enforces</text>
+  <text class="s" x="254" y="339">the memory limit</text>
+  <text class="t" x="254" y="362">└ the agent's processes</text>
+  <text class="s" x="254" y="388">own kernel, network, CPU/mem/disk</text>
+  <rect class="sand" x="490" y="260" width="230" height="150" rx="8"/>
+  <text class="h" x="504" y="284">Workspace (a copy)</text>
+  <text class="s" x="504" y="308">a copy of a save is a new</text>
+  <text class="s" x="504" y="324">workspace with its own ID,</text>
+  <text class="s" x="504" y="340">hostname, IP and randomness</text>
+  <text class="s" x="504" y="372">idle ones pause: memory freed,</text>
+  <text class="s" x="504" y="388">woken by the next command</text>
+
+  <!-- data folder -->
+  <rect class="box" x="240" y="430" width="480" height="180" rx="8"/>
+  <text class="h" x="256" y="456">Data folder (--data)</text>
+  <text class="m" x="256" y="484">bases/&lt;sha256&gt;.tar</text>
+  <text class="s" x="440" y="484">template, stored once, never changed</text>
+  <text class="m" x="256" y="510">workspaces/&lt;id&gt;/</text>
+  <text class="s" x="440" y="510">only its changes, over the shared template</text>
+  <text class="m" x="256" y="536">saves/&lt;id&gt;/</text>
+  <text class="s" x="440" y="536">manifest.json + SHA-256 of every file</text>
+  <text class="m" x="276" y="558">rootfs.delta.tar</text>
+  <text class="s" x="440" y="558">files changed since the template</text>
+  <text class="m" x="276" y="580">*.img</text>
+  <text class="s" x="440" y="580">memory and processes (full saves)</text>
+  <text class="s" x="256" y="602">built in a temp folder, synced, renamed into place; verified before every restore</text>
+
+  <!-- object storage -->
+  <path class="a" d="M720,520 L790,520"/>
+  <text class="s" x="746" y="510">saves</text>
+  <rect class="store" x="790" y="300" width="190" height="310" rx="8"/>
+  <text class="h" x="804" y="326">Object storage</text>
+  <text class="s" x="804" y="344">any S3-compatible store</text>
+  <text class="s" x="804" y="359">(cairnd --save-store)</text>
+  <text class="m" x="804" y="390">bases/&lt;sha&gt;.tar</text>
+  <text class="s" x="804" y="406">uploaded once, first</text>
+  <text class="m" x="804" y="434">saves/&lt;id&gt;/</text>
+  <text class="s" x="804" y="450">manifest uploaded last:</text>
+  <text class="s" x="804" y="465">present = complete</text>
+  <text class="m" x="804" y="494">workspaces/&lt;id&gt;/</text>
+  <text class="m" x="804" y="510">  owner.json</text>
+  <text class="s" x="804" y="526">which server runs it; a</text>
+  <text class="s" x="804" y="541">lease, renewed while alive</text>
+  <text class="s" x="804" y="574">a lost disk or server costs</text>
+  <text class="s" x="804" y="589">nothing saved</text>
+
+  <!-- another server -->
+  <rect class="box" x="790" y="40" width="190" height="200" rx="8"/>
+  <text class="h" x="804" y="66">Another server</text>
+  <text class="m" x="804" y="94">cairn resume</text>
+  <text class="m" x="804" y="112">  --adopt SAVE</text>
+  <text class="s" x="804" y="140">once the first server's lease</text>
+  <text class="s" x="804" y="155">has run out: same workspace</text>
+  <text class="s" x="804" y="170">ID, same processes, memory</text>
+  <text class="s" x="804" y="185">intact; downloads the save</text>
+  <text class="s" x="804" y="200">and verifies it first</text>
+  <path class="a" d="M885,300 L885,244"/>
+</svg>
