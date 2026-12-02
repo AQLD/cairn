@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AQLD/cairn/internal/failpoint"
 	"github.com/AQLD/cairn/internal/runtime"
 )
 
@@ -24,11 +25,15 @@ type TTYSize = runtime.TTYSize
 // Terminal is an open terminal. Its output goes to the writer OpenTerminal
 // was given; Done is closed when its command ends.
 type Terminal struct {
-	in   *io.PipeWriter
-	mu   sync.Mutex
-	done chan struct{}
-	code int
-	err  error
+	in     *io.PipeWriter
+	mu     sync.Mutex
+	done   chan struct{}
+	code   int
+	err    error
+	e      *Engine
+	id     string
+	cancel context.CancelFunc // stops the command the hard way (closeGrace)
+	closed sync.Once
 }
 
 // defaultShell starts bash if the workspace has it, else sh, as a login shell.
@@ -50,14 +55,17 @@ func (e *Engine) OpenTerminal(ctx context.Context, id string, size TTYSize, argv
 		return nil, err
 	}
 	pr, pw := io.Pipe()
-	t := &Terminal{in: pw, done: make(chan struct{})}
+	// the command outlives the request that opened it, but Close can stop it
+	execCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	t := &Terminal{in: pw, done: make(chan struct{}), e: e, id: id, cancel: cancel}
 	var head bytes.Buffer // the start of the output, to recognise an old init
 	tee := &headWriter{w: out, head: &head, max: 512}
 	start := time.Now()
 	e.note(ctx, id, "terminal_open", fmt.Sprintf("terminal opened (%dx%d)", size.Cols, size.Rows), nil, map[string]any{"rows": size.Rows, "cols": size.Cols})
 	go func() {
 		defer close(t.done)
-		res, err := e.exec(context.WithoutCancel(ctx), id, ExecRequest{Argv: argv, Stdin: pr, Stdout: tee, Stderr: tee, TTY: &size})
+		defer cancel()
+		res, err := e.exec(execCtx, id, ExecRequest{Argv: argv, Stdin: pr, Stdout: tee, Stderr: tee, TTY: &size})
 		pr.Close()
 		if err == nil && res.ExitCode == 1 && time.Since(start) < 5*time.Second && strings.Contains(head.String(), "address already in use") {
 			// a cairn-init from before terminals took the request for itself
@@ -98,8 +106,32 @@ func (t *Terminal) Resize(size TTYSize) error {
 	return t.frame(runtime.TerminalResize, p)
 }
 
-// Close ends the terminal's command.
-func (t *Terminal) Close() error { return t.in.Close() }
+// Close ends the terminal's command: its input closes, which hangs up the
+// terminal inside the workspace and ends the shell's session. If the command
+// is still running after a grace period (the hang-up lost somewhere between
+// here and the workspace's init), it is stopped outright: a closed terminal
+// never leaves its shell running.
+func (t *Terminal) Close() error {
+	var err error
+	if t.e.cfg.Failpoints.Check(failpoint.TerminalCloseLost) == nil {
+		err = t.in.Close()
+	}
+	t.closed.Do(func() {
+		grace := t.e.cfg.TerminalCloseGrace
+		if grace <= 0 {
+			grace = 10 * time.Second
+		}
+		go func() {
+			select {
+			case <-t.done:
+			case <-time.After(grace):
+				t.e.log.Warn("terminal still running after it was closed; stopping it", "workspace", t.id, "grace", grace)
+				t.cancel()
+			}
+		}()
+	})
+	return err
+}
 
 // Done is closed when the command has ended.
 func (t *Terminal) Done() <-chan struct{} { return t.done }

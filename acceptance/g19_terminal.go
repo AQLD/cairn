@@ -1,11 +1,14 @@
 package acceptance
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/AQLD/cairn/client"
+	"github.com/AQLD/cairn/internal/engine"
+	"github.com/AQLD/cairn/internal/failpoint"
 )
 
 // G19.3: an interactive terminal in a running workspace.
@@ -32,6 +35,23 @@ func openTerm(e *Env, c *client.Client, ws string, rows, cols int) (*client.Term
 	e.Must(err)
 	e.T.Cleanup(func() { t.Close() })
 	return t, sc
+}
+
+// pidRunning says whether pid runs in the workspace (kill is a shell builtin:
+// templates need not have ps).
+func pidRunning(e *Env, ws, pid string) bool {
+	e.T.Helper()
+	return strings.Contains(e.Sh(ws, "kill -0 "+pid+" 2>/dev/null && echo alive || echo gone"), "alive")
+}
+
+// running counts the workspace's processes whose command line starts with
+// prefix, from /proc.
+func runningCount(e *Env, ws, prefix string) int {
+	e.T.Helper()
+	out := e.Sh(ws, `for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' < "$f" 2>/dev/null; echo; done | grep -c '^`+prefix+`' || true`)
+	n := 0
+	fmt.Sscan(strings.TrimSpace(out), &n)
+	return n
 }
 
 func typeLine(e *Env, t *client.Terminal, line string) {
@@ -81,14 +101,17 @@ func init() {
 		out := sc.String()
 		kept := field(out, "kept=")
 		shell := field(out, "shell=")
+		if !pidRunning(e, ws.ID, shell) || runningCount(e, ws.ID, "sleep 600") == 0 {
+			e.T.Fatal("the shell or its job is not running before the terminal closes: nothing to check")
+		}
 		e.Must(t.Close())
 		// closing travels: the API sees the WebSocket end, closes the
 		// terminal's input, cairn-init's client sees it and hangs up, and
 		// process 1 ends the shell's session; on a loaded host that takes a while
 		deadline := time.Now().Add(30 * time.Second)
 		for {
-			alive := strings.Contains(e.Sh(ws.ID, "ps -o pid= -p "+shell+" 2>/dev/null || true"), shell)
-			job := strings.TrimSpace(e.Sh(ws.ID, "ps -eo args | grep '^sleep 600' | grep -vc grep || true")) != "0"
+			alive := pidRunning(e, ws.ID, shell)
+			job := runningCount(e, ws.ID, "sleep 600") > 0
 			if !alive && !job {
 				break
 			}
@@ -113,6 +136,34 @@ func init() {
 		all := strings.Join(kinds, ",")
 		if !strings.Contains(all, "terminal_open") || !strings.Contains(all, "terminal_close") {
 			e.T.Fatalf("the activity log does not record the terminal: %s", all)
+		}
+	})
+
+	register("G19.3.5", func(e *Env) {
+		e.RestartWith(func(c *engine.Config) { c.TerminalCloseGrace = time.Second })
+		ws := e.Workspace("lost-close")
+		t, sc := openTerm(e, e.C, ws.ID, 24, 80)
+		typeLine(e, t, "nohup sh -c 'while :; do sleep 1; done' >/dev/null 2>&1 & echo kept=$!")
+		sc.waitFor(e, "kept=")
+		typeLine(e, t, "echo shell=$$; sleep 600")
+		sc.waitFor(e, "shell=")
+		out := sc.String()
+		kept, shell := field(out, "kept="), field(out, "shell=")
+		if !pidRunning(e, ws.ID, shell) || runningCount(e, ws.ID, "sleep 600") == 0 {
+			e.T.Fatal("the shell or its job is not running before the terminal closes: nothing to check")
+		}
+		// the hang-up never reaches the workspace
+		e.Failpoints.Enable(failpoint.TerminalCloseLost, errors.New("lost"))
+		e.Must(t.Close())
+		deadline := time.Now().Add(15 * time.Second)
+		for pidRunning(e, ws.ID, shell) {
+			if time.Now().After(deadline) {
+				e.T.Fatalf("15 s after its terminal closed (the close lost on its way in), its shell %s still runs", shell)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if !strings.Contains(e.Sh(ws.ID, "kill -0 "+kept+" && echo alive || echo gone"), "alive") {
+			e.T.Fatal("a nohup'd process started from the terminal did not survive it")
 		}
 	})
 

@@ -35,6 +35,8 @@ const (
 	LayerBeforeCommit = "layer/before-commit" // a layered filesystem built, not yet renamed into the workspace
 
 	DeleteAfterThaw = "delete/after-thaw" // deleting: the workspace's disk thawed, its sandbox not yet stopped
+
+	TerminalCloseLost = "terminal/close-lost" // closing a terminal: its input stays open, as if the close got lost on the way
 )
 
 type Set struct {
