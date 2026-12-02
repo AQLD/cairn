@@ -1,6 +1,7 @@
 # Drive the headless browser's first page over the Chrome DevTools Protocol,
 # the way browser agents do, with only the standard library:
 #   cdp.py goto URL            open URL and wait for it to load
+#   cdp.py open URL            open URL; print 'loaded <text>' or 'error <net error>'
 #   cdp.py eval JS             print the value of a JavaScript expression (JSON)
 #   cdp.py submit SEL PATH     submit the form at selector SEL, wait for PATH
 #   cdp.py shot FILE           save a screenshot (PNG)
@@ -117,6 +118,20 @@ def main():
     if cmd == 'goto':
         d.call('Page.navigate', url=args[0])
         d.wait(urllib.parse.urlparse(args[0]).path or '/')
+    elif cmd == 'open':
+        # navigate and say how it went: the browser's network error, or the
+        # page's text once it has loaded
+        d.s.settimeout(10)
+        try:
+            r = d.call('Page.navigate', url=args[0])
+        except OSError:  # nothing answered (a dropped connection) in time
+            print('error no response')
+            return
+        if r.get('errorText'):
+            print('error ' + r['errorText'])
+            return
+        d.wait(urllib.parse.urlparse(args[0]).path or '/')
+        print('loaded ' + (d.eval('document.body.innerText') or '')[:200].replace('\n', ' '))
     elif cmd == 'eval':
         print(json.dumps(d.eval(args[0])))
     elif cmd == 'submit':
