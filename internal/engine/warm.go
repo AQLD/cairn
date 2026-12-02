@@ -9,8 +9,9 @@ package engine
 // network and (empty) history, so nothing tells it from a cold create. The
 // pool refills in the background.
 //
-// Warm workspaces never outlive the engine: opening it discards any left
-// from before (a crash, a restart) and builds fresh ones. Replacing or
+// Warm workspaces never outlive the engine: stopping it stops their
+// sandboxes, and opening it discards any left from before (a crash, a
+// restart) and builds fresh ones. Replacing or
 // deleting a template discards its warm workspaces, and a warm workspace
 // that was being built from the old template is discarded when it finishes.
 
@@ -72,6 +73,28 @@ func (e *Engine) stopWarm() {
 		e.warm.stop()
 		<-e.warm.done
 	}
+}
+
+// stopWarmSandboxes stops the sandboxes of warm workspaces. They belong to no
+// one and the next Open discards them, so nothing would ever stop them if
+// the engine stopped without it: they would hold memory until the next start,
+// or for good if there is none.
+func (e *Engine) stopWarmSandboxes(ctx context.Context) error {
+	ws, err := e.store.WarmWorkspaces(ctx)
+	if err != nil {
+		return err
+	}
+	var first error
+	for i := range ws {
+		spec, err := e.runtimeSpec(&ws[i])
+		if err == nil {
+			err = e.cfg.Runtime.Stop(ctx, spec)
+		}
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 func (e *Engine) kickWarm() {

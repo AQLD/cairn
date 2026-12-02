@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 136 | 3 | 2 |
+| E3 | 137 | 3 | 2 |
 | E4 | 54 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -376,6 +376,7 @@ Save, resume and copy are quick, and enough workspaces fit on a server for the e
   - ✅ **G9.10.5** A template's warm-up has already run in a workspace from the pool · E3 · needs full_save, in_process
   - ✅ **G9.10.6** Workspaces warmed from one save are each their own · E3 · needs full_save, in_process
   - ✅ **G9.10.7** Changing a template or its warm-up rebuilds what the pool hands out · E3 · needs full_save, in_process
+  - ✅ **G9.10.8** Stopping the engine stops its warm workspaces' sandboxes · E3 · needs in_process, isolation
 
 ## G10 Easy to run and operate
 

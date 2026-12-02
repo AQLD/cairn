@@ -49,6 +49,29 @@ func listed(e *Env) []string {
 	return ids
 }
 
+// warmSandboxes are the processes of a workspace's sandbox, found by its ID
+// in their command line (its bundle).
+func warmSandboxes(e *Env, id string) []int {
+	var pids []int
+	for pid, cmd := range sandboxesUnder(e.firstDir) {
+		if strings.Contains(cmd, id) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// gone waits up to 10 s for a warm workspace's sandbox to exit.
+func gone(e *Env, id string) bool {
+	for range 100 {
+		if len(warmSandboxes(e, id)) == 0 {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
+
 func init() {
 	register("G9.10.1", func(e *Env) {
 		deltaTemplate(e, "warm")
@@ -123,6 +146,33 @@ func init() {
 		ids, err := e.Engine.WarmIDs(e.Ctx, "warm")
 		e.Must(err)
 		Equal(e, "warm workspaces of a deleted template", len(ids), 0)
+	})
+
+	register("G9.10.8", func(e *Env) {
+		deltaTemplate(e, "warm")
+		warmPool(e, "warm", 2)
+		ids := waitWarm(e, "warm", 2)
+		for _, id := range ids {
+			if len(warmSandboxes(e, id)) == 0 {
+				e.T.Fatalf("warm workspace %s has no sandbox running: nothing to check", id)
+			}
+		}
+		// the engine stops (cairnd shutting down)
+		e.stop()
+		for _, id := range ids {
+			if !gone(e, id) {
+				e.T.Fatalf("warm workspace %s's sandbox still runs after the engine stopped: %v", id, warmSandboxes(e, id))
+			}
+		}
+		// a host being drained: StopAll also stops what is warm
+		e.start()
+		ids = waitWarm(e, "warm", 2)
+		e.Must(e.Engine.StopAll(e.Ctx))
+		for _, id := range ids {
+			if !gone(e, id) {
+				e.T.Fatalf("warm workspace %s's sandbox still runs after StopAll: %v", id, warmSandboxes(e, id))
+			}
+		}
 	})
 
 	register("G9.10.4", func(e *Env) {
