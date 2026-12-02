@@ -48,6 +48,7 @@ type histogram struct {
 
 type gaugeFunc struct {
 	name, help string
+	kind       string // "gauge", or "counter" for a total kept elsewhere
 	fn         func() []Sample
 }
 
@@ -97,7 +98,15 @@ func (r *Registry) Observe(name, help string, labelNames []string, labelValues [
 func (r *Registry) Gauge(name, help string, fn func() []Sample) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.gauges = append(r.gauges, gaugeFunc{name: name, help: help, fn: fn})
+	r.gauges = append(r.gauges, gaugeFunc{name: name, help: help, kind: "gauge", fn: fn})
+}
+
+// CounterFunc registers a counter whose total is kept by its owner and read on
+// every scrape.
+func (r *Registry) CounterFunc(name, help string, fn func() float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gauges = append(r.gauges, gaugeFunc{name: name, help: help, kind: "counter", fn: func() []Sample { return []Sample{{Value: fn()}} }})
 }
 
 // Write renders every metric in the Prometheus text exposition format.
@@ -137,7 +146,7 @@ func (r *Registry) Write(w io.Writer) error {
 	r.mu.Unlock()
 
 	for _, g := range gauges { // outside the lock: gauge functions may query the store
-		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n", g.name, g.help, g.name)
+		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", g.name, g.help, g.name, g.kind)
 		for _, s := range g.fn() {
 			names := make([]string, 0, len(s.Labels))
 			for k := range s.Labels {

@@ -118,7 +118,7 @@ func (e *Engine) upload(ctx context.Context, id string) error {
 		}
 	}
 	dir := e.saveDir(id)
-	m, err := save.Verify(dir) // never upload a damaged save
+	m, err := e.verify(dir) // never upload a damaged save
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // deleted meanwhile
 	}
@@ -166,28 +166,29 @@ func (e *Engine) putFile(ctx context.Context, id, dir, name string) error {
 
 // ensureLocal makes sure a save's files are here, downloading them if the
 // save is in object storage.
-func (e *Engine) ensureLocal(ctx context.Context, sv *store.Save) error {
+func (e *Engine) ensureLocal(ctx context.Context, sv *store.Save) (*save.Manifest, error) {
 	if _, err := os.Stat(filepath.Join(e.saveDir(sv.ID), save.ManifestFile)); err == nil {
-		return nil
+		return nil, nil
 	}
 	if !e.remoteOn() || !sv.Uploaded {
-		return nil // the caller's own checks report it missing
+		return nil, nil // the caller's own checks report it missing
 	}
 	return e.fetch(ctx, sv.ID)
 }
 
 // fetch downloads a save from object storage and puts it in place only if it
-// verifies: a damaged or partial download is never used.
-func (e *Engine) fetch(ctx context.Context, id string) error {
+// verifies: a damaged or partial download is never used. It returns the
+// verified manifest, so a restore right after need not read the save again.
+func (e *Engine) fetch(ctx context.Context, id string) (*save.Manifest, error) {
 	if err := e.needSpace("downloading the save", 0); err != nil {
-		return err
+		return nil, err
 	}
 	tmp := e.downloadDir(id)
 	_ = os.RemoveAll(tmp)
 	defer os.RemoveAll(tmp) // no-op once renamed
 	keys, err := e.cfg.Objects.List(ctx, remoteDir(id))
 	if err != nil {
-		return fmt.Errorf("list save %s in %s: %w", id, e.cfg.Objects, err)
+		return nil, fmt.Errorf("list save %s in %s: %w", id, e.cfg.Objects, err)
 	}
 	complete := false
 	for _, k := range keys {
@@ -197,24 +198,25 @@ func (e *Engine) fetch(ctx context.Context, id string) error {
 		}
 		local := filepath.Join(tmp, filepath.FromSlash(name))
 		if !strings.HasPrefix(local, tmp+string(filepath.Separator)) || path.Clean(name) != name {
-			return fmt.Errorf("%w: save %s holds an unsafe name %q", ErrCorrupt, id, name)
+			return nil, fmt.Errorf("%w: save %s holds an unsafe name %q", ErrCorrupt, id, name)
 		}
 		if err := e.getFile(ctx, k, local); err != nil {
-			return fmt.Errorf("download save %s: %w", id, noSpace(err))
+			return nil, fmt.Errorf("download save %s: %w", id, noSpace(err))
 		}
 	}
 	if !complete {
-		return fmt.Errorf("%w: save %s is not (completely) in %s", ErrNotFound, id, e.cfg.Objects)
+		return nil, fmt.Errorf("%w: save %s is not (completely) in %s", ErrNotFound, id, e.cfg.Objects)
 	}
-	if _, err := save.Verify(tmp); err != nil {
-		return fmt.Errorf("downloaded save %s does not verify: %w", id, err)
+	m, err := e.verify(tmp)
+	if err != nil {
+		return nil, fmt.Errorf("downloaded save %s does not verify: %w", id, err)
 	}
 	_ = os.RemoveAll(e.saveDir(id)) // a damaged local copy being replaced
 	if err := os.Rename(tmp, e.saveDir(id)); err != nil {
-		return err
+		return nil, err
 	}
 	e.log.Info("save downloaded and verified", "save", id, "store", e.cfg.Objects.String())
-	return syncDir(e.savesDir())
+	return m, syncDir(e.savesDir())
 }
 
 func (e *Engine) getFile(ctx context.Context, key, local string) error {

@@ -121,6 +121,9 @@ func (s *Server) registerGauges() {
 		}
 		return out
 	})
+	s.metrics.CounterFunc("cairn_save_verified_bytes_total", "Bytes of saves read to verify them.", func() float64 {
+		return float64(s.eng.VerifiedBytes())
+	})
 	s.metrics.Gauge("cairn_save_bytes", "Bytes held by saves that have not been purged.", func() []metrics.Sample {
 		c, err := s.eng.Counts(context.Background())
 		if err != nil {

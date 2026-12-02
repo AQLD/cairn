@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AQLD/cairn/internal/save"
 	"github.com/AQLD/cairn/internal/store"
 )
 
@@ -150,7 +149,7 @@ func (e *Engine) reconcile(ctx context.Context) error {
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		m, err := save.Verify(e.saveDir(d.Name()))
+		m, err := e.verify(e.saveDir(d.Name()))
 		if err != nil {
 			e.log.Error("save on disk does not verify; not restored", "save", d.Name(), "err", err)
 			continue

@@ -201,6 +201,7 @@ var Catalog = []Scenario{
 					{ID: "G6.5.1", Title: "A dropped storage connection mid-upload is retried or fails cleanly", Milestone: E2, Needs: []Need{NeedInProcess}},
 					{ID: "G6.5.2", Title: "Downloaded saves are verified before use", Milestone: E2, Needs: []Need{NeedInProcess}},
 					{ID: "G6.5.3", Title: "Saves work with the common S3-compatible stores", Milestone: E3, Needs: []Need{NeedObjectStorage}},
+					{ID: "G6.5.4", Title: "A save downloaded for a restore is read once to verify it, not twice", Proves: "Restoring from object storage (resume, adopt, copy) checks every byte once, as the download is put in place, and restores from that verified copy; a save already here is still verified before every restore. Verification costs about as much as the download on modest CPUs.", Milestone: E3, Needs: []Need{NeedInProcess}},
 				}},
 			{ID: "G6.6", Title: "Saves restore on another CPU type", Proves: "Saves are portable across droplet types (CPU profile).", Milestone: E2, Needs: []Need{NeedFullSave, NeedLinuxBench}},
 			{ID: "G6.7", Title: "Saves restore after a gVisor upgrade", Proves: "An upgrade never strands a save; older builds are kept.", Milestone: E2, Needs: []Need{NeedFullSave, NeedInProcess}},
