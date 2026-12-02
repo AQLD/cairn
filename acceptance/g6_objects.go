@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/AQLD/cairn/client"
@@ -41,9 +41,22 @@ func init() {
 		ws := e.Workspace("uploads")
 		e.Write(ws.ID, "work.txt", "keep me")
 
-		// a flaky connection: every third request is cut off
-		var n atomic.Int32
-		srv.SetFail(func(*http.Request) bool { return n.Add(1)%3 == 0 })
+		// a flaky connection: the first try of every request is cut off, so
+		// each upload step needs its retry. Counted per request, not overall:
+		// the engine's other requests (owner records, listings) must not be
+		// able to line up the drops so that one upload's tries all fail.
+		var mu sync.Mutex
+		seen := map[string]bool{}
+		srv.SetFail(func(r *http.Request) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			k := r.Method + " " + r.URL.String()
+			if seen[k] {
+				return false
+			}
+			seen[k] = true
+			return true
+		})
 		sv := e.Save(ws.ID)
 		e.Must(e.Engine.SyncRemote(e.Ctx))
 		got, err := e.C.GetSave(e.Ctx, sv.ID)
