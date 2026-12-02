@@ -310,7 +310,12 @@ func Verify(dir string) (*Manifest, error) { return VerifyWith(dir, 1) }
 // VerifyWith is Verify hashing up to workers files at once: for a restore
 // someone waits on, not for background checks that share the CPUs with
 // running workspaces.
-func VerifyWith(dir string, workers int) (*Manifest, error) {
+func VerifyWith(dir string, workers int) (*Manifest, error) { return VerifyExcept(dir, workers, "") }
+
+// VerifyExcept is VerifyWith leaving out the file named skip, which the
+// caller checks itself (a restore hashes the filesystem while extracting it,
+// with a CheckingReader) before anything from the save is used.
+func VerifyExcept(dir string, workers int, skip string) (*Manifest, error) {
 	m, err := ReadManifest(dir)
 	if err != nil {
 		return nil, err
@@ -326,6 +331,9 @@ func VerifyWith(dir string, workers int) (*Manifest, error) {
 	errs := make([]error, len(m.Files))
 	parallel(len(m.Files), workers, func(i int) {
 		f := m.Files[i]
+		if skip != "" && f.Name == skip {
+			return
+		}
 		sum, size, err := hashFile(filepath.Join(dir, filepath.FromSlash(f.Name)))
 		if err != nil {
 			errs[i] = fmt.Errorf("%w: %s: %v", ErrCorrupt, f.Name, err)

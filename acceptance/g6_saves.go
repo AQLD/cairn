@@ -29,6 +29,28 @@ func init() {
 		mustRefuseCorrupt(e, ws, sv)
 	})
 
+	register("G6.1.6", func(e *Env) {
+		ws, sv := savedWorkspace(e)
+		// the last byte: tar padding, which extraction never needs to read
+		damage(e, sv.ID, func(path string) {
+			data, err := os.ReadFile(path)
+			e.Must(err)
+			data[len(data)-1] ^= 0xFF
+			e.Must(os.WriteFile(path, data, 0o600))
+		})
+		before, err := e.C.ListWorkspaces(e.Ctx)
+		e.Must(err)
+		mustRefuseCorrupt(e, ws, sv)
+		_, err = e.C.Copy(e.Ctx, sv.ID, 3)
+		e.ErrCode(err, "save_corrupt")
+		after, err := e.C.ListWorkspaces(e.Ctx)
+		e.Must(err)
+		Equal(e, "workspaces after refused copies", len(after), len(before))
+		got, err := e.C.GetSave(e.Ctx, sv.ID)
+		e.Must(err)
+		Equal(e, "save state", string(got.State), "corrupt")
+	})
+
 	register("G6.1.2", func(e *Env) {
 		ws, sv := savedWorkspace(e)
 		damage(e, sv.ID, func(path string) {
