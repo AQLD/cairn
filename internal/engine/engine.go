@@ -142,6 +142,10 @@ type Config struct {
 	// (eventlog.DefaultPerWorkspace if 0); older events are dropped.
 	EventsPerWorkspace int
 	EventsWriteDelay   time.Duration // tests only: hold activity log writes back
+	// TerminalCloseGrace is how long a closed terminal's command may run on
+	// before the engine stops it (default 10 s): closing must end the shell
+	// even if the close is lost on its way into the sandbox.
+	TerminalCloseGrace time.Duration
 	// NoDeltaSaves writes every save's whole filesystem (format 1), as engines
 	// before saves had bases did; tests use it to make saves of that format.
 	NoDeltaSaves bool

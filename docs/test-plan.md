@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 137 | 3 | 2 |
-| E4 | 54 | 6 | 1 |
+| E4 | 55 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -478,6 +478,7 @@ Agents keep live sessions, people can look in and take over, and products hear a
   - ✅ **G19.3.2** The terminal follows its window's size · E4 · needs terminal
   - ✅ **G19.3.3** Closing a terminal ends its shell but not what was started to keep running · E4 · needs terminal
   - ✅ **G19.3.4** Terminals follow keys · E4 · needs terminal, in_process
+  - ✅ **G19.3.5** A closed terminal's shell ends even when the close is lost on its way in · E4 · needs terminal, in_process
 - ⏳ **G19.4** A port inside the workspace opens to a person through a preview link · later · needs network_control
 - 📂 **G19.5** Files of several gigabytes move in and out as streams · E3
   - ✅ **G19.5.1** A file of several gigabytes goes in and comes out byte for byte · E3
