@@ -91,6 +91,37 @@ func init() {
 		sc.waitFor(e, "size:50 140")
 	})
 
+	register("G19.3.6", func(e *Env) {
+		ws := e.Workspace("jobs")
+		t, sc := openTerm(e, e.C, ws.ID, 24, 80)
+		typeLine(e, t, "nohup sh -c 'while :; do sleep 1; done' >/dev/null 2>&1 & echo kept=$!")
+		sc.waitFor(e, "kept=")
+		typeLine(e, t, "sleep 601 & echo bg=$!")
+		sc.waitFor(e, "bg=")
+		typeLine(e, t, "sleep 602")
+		time.Sleep(500 * time.Millisecond)
+		_, err := t.Write([]byte{0x1a})
+		e.Must(err) // Ctrl-Z: a stopped job
+		typeLine(e, t, "echo stopped-done")
+		sc.waitFor(e, "stopped-done")
+		kept := field(sc.String(), "kept=")
+		if runningCount(e, ws.ID, "sleep 601") != 1 || runningCount(e, ws.ID, "sleep 602") != 1 {
+			e.T.Fatal("the background or stopped job is not there before the terminal closes: nothing to check")
+		}
+		e.Must(t.Close())
+		deadline := time.Now().Add(30 * time.Second)
+		for runningCount(e, ws.ID, "sleep 601")+runningCount(e, ws.ID, "sleep 602") > 0 {
+			if time.Now().After(deadline) {
+				e.T.Fatalf("30 s after its terminal closed: background job %d, stopped job %d still there",
+					runningCount(e, ws.ID, "sleep 601"), runningCount(e, ws.ID, "sleep 602"))
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if !strings.Contains(e.Sh(ws.ID, "kill -0 "+kept+" && echo alive || echo gone"), "alive") {
+			e.T.Fatal("a nohup'd process started from the terminal did not survive it")
+		}
+	})
+
 	register("G19.3.3", func(e *Env) {
 		ws := e.Workspace("closing")
 		t, sc := openTerm(e, e.C, ws.ID, 24, 80)

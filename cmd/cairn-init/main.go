@@ -19,6 +19,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -275,9 +276,49 @@ func handle(r *reaper, conn *net.UnixConn) {
 // killCommand stops a command whose client is gone: the command itself is
 // killed; the rest of its process group gets a hangup, which `nohup` (and any
 // daemon) ignores, so deliberately backgrounded processes keep running.
+//
+// A terminal's shell leads its own session and gives every job its own
+// process group, and it is killed before it could pass the hangup on, so
+// every group in its session is hung up here, as closing a terminal does:
+// foreground, background and stopped jobs (woken so they see it) alike.
+// Processes moved to another session (setsid) are not touched.
 func killCommand(pid int) {
-	_ = syscall.Kill(-pid, syscall.SIGHUP)
+	groups := map[int]bool{pid: true}
+	for _, g := range sessionGroups(pid) {
+		groups[g] = true
+	}
+	for g := range groups {
+		_ = syscall.Kill(-g, syscall.SIGHUP)
+		_ = syscall.Kill(-g, syscall.SIGCONT)
+	}
 	_ = syscall.Kill(pid, syscall.SIGKILL)
+}
+
+// sessionGroups lists the process groups of the session pid leads.
+func sessionGroups(sid int) []int {
+	var out []int
+	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
+	for _, p := range stats {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		// pid (comm) state ppid pgrp session ...; comm may hold spaces or ')'
+		i := bytes.LastIndexByte(b, ')')
+		if i < 0 {
+			continue
+		}
+		f := strings.Fields(string(b[i+1:]))
+		if len(f) < 4 {
+			continue
+		}
+		pgrp, err1 := strconv.Atoi(f[2])
+		s, err2 := strconv.Atoi(f[3])
+		if err1 == nil && err2 == nil && s == sid && pgrp > 0 {
+			out = append(out, pgrp)
+		}
+	}
+	return out
 }
 
 func exitCode(ws syscall.WaitStatus) int {
