@@ -3,8 +3,11 @@ package save
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -239,5 +242,63 @@ func TestVerifyCatchesDamageInEveryFile(t *testing.T) {
 		if _, err := VerifyWith(dir, 4); err == nil || !strings.Contains(err.Error(), names[1]) {
 			t.Fatalf("two damaged files: got %v, want the first in manifest order (%s)", err, names[1])
 		}
+	}
+}
+
+// unevenReader hands out its data in chunks of changing sizes, as a pipe
+// from a tar writer does.
+type unevenReader struct {
+	data []byte
+	i    int
+}
+
+func (u *unevenReader) Read(p []byte) (int, error) {
+	if len(u.data) == 0 {
+		return 0, io.EOF
+	}
+	n := min(len(p), len(u.data), 1+(u.i*7919)%70000)
+	u.i++
+	copy(p, u.data[:n])
+	u.data = u.data[n:]
+	return n, nil
+}
+
+// The checksum a save records is the file's, whatever the sizes it arrived
+// in: it is computed on another goroutine while the file is written.
+func TestWriteFileRecordsTheContentsChecksum(t *testing.T) {
+	data := make([]byte, 24<<20+12345)
+	for i := range data {
+		data[i] = byte(i*31 + i>>11)
+	}
+	want := sha256.Sum256(data)
+	root := t.TempDir()
+	b, err := NewBuilder(root, Manifest{SaveID: "sv_6"})
+	must(t, err)
+	must(t, b.WriteFile(RootfsFile, &unevenReader{data: append([]byte(nil), data...)}))
+	m, err := b.Commit()
+	must(t, err)
+	if got := m.Files[0].SHA256; got != hex.EncodeToString(want[:]) || m.Files[0].Size != int64(len(data)) {
+		t.Fatalf("recorded %s (%d bytes), want %x (%d)", got, m.Files[0].Size, want, len(data))
+	}
+	if _, err := Verify(filepath.Join(root, "sv_6")); err != nil {
+		t.Fatalf("the save does not verify: %v", err)
+	}
+}
+
+func BenchmarkWriteFile(b *testing.B) {
+	data := make([]byte, 64<<20)
+	for i := range data {
+		data[i] = byte(i * 31)
+	}
+	b.SetBytes(int64(len(data)))
+	for i := range b.N {
+		bl, err := NewBuilder(b.TempDir(), Manifest{SaveID: fmt.Sprintf("sv_b%d", i)})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := bl.WriteFile(RootfsFile, &unevenReader{data: data}); err != nil {
+			b.Fatal(err)
+		}
+		bl.Abort()
 	}
 }

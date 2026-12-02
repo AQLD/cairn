@@ -174,8 +174,9 @@ func (b *Builder) WriteFile(name string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	h := sha256.New()
+	h := newAsyncHash()
 	n, err := io.Copy(io.MultiWriter(f, h), r)
+	sum := h.Sum()
 	if err == nil {
 		err = f.Sync()
 	}
@@ -185,7 +186,7 @@ func (b *Builder) WriteFile(name string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	b.manifest.Files = append(b.manifest.Files, File{Name: name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))})
+	b.manifest.Files = append(b.manifest.Files, File{Name: name, Size: n, SHA256: sum})
 	return nil
 }
 
