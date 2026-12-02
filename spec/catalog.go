@@ -500,9 +500,9 @@ var Catalog = []Scenario{
 		Proves:    "A product gives each of its users a walled-off computer with limits, that costs little while idle and is ready when the user returns.",
 		Milestone: E5,
 		Children: []Scenario{
-			{ID: "G16.1", Title: "Each user's workspace is walled off from every other", Milestone: E4, Uses: []string{"G3.1", "G8"}},
-			{ID: "G16.2", Title: "Users and the product have quotas, and hitting one saves the work", Milestone: E4, Uses: []string{"G3.3", "G3.4"}},
-			{ID: "G16.3", Title: "Idle workspaces cost only storage and wake on the next request", Milestone: E4, Uses: []string{"G4.4", "G9.8"}},
+			{ID: "G16.1", Title: "Each user's workspace is walled off from every other", Proves: "Through an own key per user, a user's key neither lists, reads nor runs in another user's workspace (not_found), and inside a workspace none of another user's files or processes are visible.", Milestone: E4, Uses: []string{"G3.1", "G8", "G5.7"}, Needs: []Need{NeedIsolation, NeedInProcess}},
+			{ID: "G16.2", Title: "Users and the product have quotas, and hitting one saves the work", Proves: "A user's workspace with run time set by the product pauses at the quota with its files and running processes kept; the user's requests are refused with quota_exceeded until the product raises it, then the same process carries on.", Milestone: E4, Uses: []string{"G3.3", "G3.4"}, Needs: []Need{NeedFullSave, NeedPersistent, NeedInProcess}},
+			{ID: "G16.3", Title: "Idle workspaces cost only storage and wake on the next request", Proves: "Once idle, a user's workspace is paused: no sandbox processes or cgroup on the host, its files still readable without waking it; the user's next command wakes it with the same running process.", Milestone: E4, Uses: []string{"G4.4", "G9.8"}, Needs: []Need{NeedFullSave, NeedPersistent, NeedInProcess}},
 			{ID: "G16.4", Title: "The product hears when a workspace pauses, wakes or hits a limit", Proves: "A product following the engine's events learns that a user's workspace paused, woke and hit its memory limit, each by workspace ID, without polling.", Milestone: E4, Uses: []string{"G19.6"}, Needs: []Need{NeedFullSave, NeedResourceLimits}},
 			{ID: "G16.5", Title: "A user opens the app their agent built through a preview link", Milestone: Later, Uses: []string{"G19.4"}},
 			{ID: "G16.6", Title: "Thousands of mostly idle users are served by a few servers", Milestone: E5, Uses: []string{"G9.7", "G7.8"}},
