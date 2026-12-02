@@ -55,3 +55,23 @@ Workspace disks are sparse images on the server's data volume. If that volume it
 Tested under gVisor through Cairn: git, pip and venv, npm, gcc, Go, `make -j`, SQLite in WAL mode, Python multiprocessing and shared memory, Node worker threads, `/proc`, Unix sockets, HTTPS, archives, ripgrep, ssh-keygen, `fs.watch` and inotify, IPv6, large fsync-heavy writes, signals and threads. Headless Chromium, a Node dev server, a Python process with open files and a package install in progress all resume from a full save with the same processes.
 
 Found something that behaves differently in a workspace? Open an issue with the command and what you expected.
+
+## Object stores
+
+Saves can live in any S3-compatible bucket (`--save-store`). Moving a
+workspace between servers (`cairn resume --adopt`) also needs the store's
+conditional writes (`If-None-Match: *`, `If-Match`): they are what keeps a
+workspace from ever running on two servers at once.
+[`devenv/s3-compat.sh`](../devenv/s3-compat.sh) tests each store with
+Cairn's client (signatures, multipart uploads, listing, deletes, conditional
+writes) and with the engine (G6.5.3: a save and its base uploaded, the local
+copy lost, a copy restored from the bucket).
+
+| Store (tested 2026-12-02) | Saves | Conditional writes (leases, adopt) |
+| --- | --- | --- |
+| SeaweedFS (`chrislusf/seaweedfs:latest`, 4.x) | yes | yes |
+| RustFS (`rustfs/rustfs:latest`) | yes | yes |
+| VersityGW (`versity/versitygw:latest`, posix) | yes | yes |
+| Garage v1.1.0 and v2.1.0 (`dxflrs/garage`) | yes | **no**: an object is overwritten despite `If-None-Match: *` |
+| MinIO | not tested: its images need a login to pull | |
+| AWS S3 | not tested here | AWS documents both (`If-None-Match` and `If-Match` on PUT) since 2024 |

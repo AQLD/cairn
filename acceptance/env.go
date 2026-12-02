@@ -358,7 +358,9 @@ func (e *Env) has(n spec.Need) (bool, string) {
 		}
 		_, err := exec.LookPath("docker")
 		return err == nil, "docker is not installed"
-	case spec.NeedLinuxBench, spec.NeedObjectStorage, spec.NeedMultiServer, spec.NeedRealAgent:
+	case spec.NeedObjectStorage:
+		return os.Getenv("CAIRN_TEST_S3") != "", "set CAIRN_TEST_S3=s3://bucket/prefix?endpoint=...&region=... (and AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) to a real S3-compatible store; devenv/s3-compat.sh starts several"
+	case spec.NeedLinuxBench, spec.NeedMultiServer, spec.NeedRealAgent:
 		return os.Getenv("CAIRN_ENV_"+envName(n)) == "1", "set CAIRN_ENV_" + envName(n) + "=1 on an environment that provides it"
 	}
 	return false, "unknown need"
