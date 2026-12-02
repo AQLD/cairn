@@ -432,13 +432,12 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 		}
 		e.uploadKick, e.stopUploads, e.uploaderDone = make(chan struct{}, 1), cancel, make(chan struct{})
 		go e.uploader(uctx, err != nil)
-		pctx, pcancel := context.WithTimeout(ctx, importWait)
-		probed := e.probeLeases(pctx)
-		pcancel()
 		if e.leases() != nil {
+			// the store's conditional writes are probed by the owner loop,
+			// before it writes any owner record: opening never waits on it
 			octx, ocancel := context.WithCancel(context.Background())
 			e.stopOwners, e.ownerDone = ocancel, make(chan struct{})
-			go e.ownerLoop(octx, probed)
+			go e.ownerLoop(octx, false)
 		} else if !e.noConditional.Load() {
 			e.log.Warn("object storage cannot write conditionally: no owner records, so nothing stops two servers adopting one workspace", "store", cfg.Objects.String())
 		}

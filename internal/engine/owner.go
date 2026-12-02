@@ -277,7 +277,9 @@ func (e *Engine) ownerLoop(ctx context.Context, probed bool) {
 	defer tick.Stop()
 	for {
 		if !probed {
-			probed = e.probeLeases(ctx)
+			pctx, cancel := context.WithTimeout(ctx, importWait)
+			probed = e.probeLeases(pctx)
+			cancel()
 		}
 		if e.leases() == nil {
 			return // the store turned out not to enforce conditional writes

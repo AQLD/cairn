@@ -137,6 +137,12 @@ func init() {
 		e.Save(ws.ID)
 		e.Must(e.Engine.SyncRemote(e.Ctx))
 
+		// how long a restart takes here with the store answering: a host's
+		// load makes every restart slower, not only the one with a hung store
+		t0 := time.Now()
+		e.Restart()
+		normal := time.Since(t0)
+
 		// a save committed just before a crash; then the base is lost here
 		// and every request to the store hangs
 		e.Failpoints.Enable(failpoint.SaveAfterCommit, failpoint.ErrCrash)
@@ -158,8 +164,10 @@ func init() {
 
 		start := time.Now()
 		e.Restart()
-		if took := time.Since(start); took > 15*time.Second {
-			e.T.Fatalf("restart took %s with the store hanging: recovery waited on it", took)
+		// the engine waits on the store at most once (importWait, 5 s) and
+		// does everything else in the background
+		if took := time.Since(start); took > normal+5*time.Second+2*time.Second {
+			e.T.Fatalf("restart took %s with the store hanging, %s with it answering: recovery waited on it more than once", took, normal)
 		}
 		saves, err := e.C.ListSaves(e.Ctx, ws.ID)
 		e.Must(err)
