@@ -308,13 +308,16 @@ func startNative(dir string, st *nativeState, runsc string) error {
 }
 
 // stopNative asks the engine to stop (it pauses every workspace first) and
-// waits until it has.
+// waits until its process is gone. It waits on pid itself, already known to
+// be dir's engine: a process that is exiting loses its command line before
+// it is gone, so nativePID stops recognising it while it still runs (and
+// still holds the engine's port and data folder).
 func stopNative(dir string, pid int) error {
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("stopping engine (pid %d): %w", pid, err)
 	}
 	deadline := time.Now().Add(nativeStopWait)
-	for nativePID(dir) == pid {
+	for !processGone(pid) {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("engine (pid %d) still running %s after being asked to stop; see %s", pid, nativeStopWait, filepath.Join(dir, "cairnd.log"))
 		}
@@ -322,6 +325,24 @@ func stopNative(dir string, pid int) error {
 	}
 	_ = os.Remove(filepath.Join(dir, "cairnd.pid"))
 	return nil
+}
+
+// processGone says pid no longer runs: no such process, or one that has
+// exited and only waits to be reaped (a zombie).
+func processGone(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return true
+	}
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true
+	}
+	// the state follows the command name, which is in parentheses and may
+	// itself hold spaces or parentheses
+	if i := strings.LastIndexByte(string(b), ')'); i > 0 && i+2 < len(b) {
+		return b[i+2] == 'Z' || b[i+2] == 'X'
+	}
+	return false
 }
 
 func downNative(_ context.Context, dir string, purge bool) (int, error) {
