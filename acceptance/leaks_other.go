@@ -6,3 +6,7 @@ package acceptance
 func leakedSandboxes(dir string) map[int]string { return nil }
 
 func sandboxesUnder(dir string) map[int]string { return nil }
+
+func reapSandboxes(dir string) {}
+
+func waitExited(pid int) {}

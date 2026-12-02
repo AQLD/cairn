@@ -538,6 +538,13 @@ func startCairndWith(e *Env, bin, init, data string) (*exec.Cmd, *client.Client)
 	cmd := exec.Command(bin, append(cairndRuntimeArgs(init), "--data", data, "--listen", addr, "--pause-on-shutdown=false")...)
 	cmd.Stdout, cmd.Stderr = nil, nil
 	e.Must(cmd.Start())
+	e.T.Cleanup(func() {
+		// the engine stops without stopping its sandboxes (by design): end
+		// both (callers wait for the process themselves, or never do)
+		_ = cmd.Process.Kill()
+		waitExited(cmd.Process.Pid)
+		reapSandboxes(data)
+	})
 	c := client.New("http://"+addr, "")
 	deadline := time.Now().Add(60 * time.Second) // recovery restarts every sandbox
 	for c.Health(e.Ctx) != nil {
