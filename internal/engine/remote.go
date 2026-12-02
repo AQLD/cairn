@@ -207,7 +207,7 @@ func (e *Engine) fetch(ctx context.Context, id string) (*save.Manifest, error) {
 	if !complete {
 		return nil, fmt.Errorf("%w: save %s is not (completely) in %s", ErrNotFound, id, e.cfg.Objects)
 	}
-	m, err := e.verify(tmp)
+	m, err := e.verifyNow(tmp) // a restore waits on this download
 	if err != nil {
 		return nil, fmt.Errorf("downloaded save %s does not verify: %w", id, err)
 	}

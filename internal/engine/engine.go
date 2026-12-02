@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -491,9 +492,17 @@ func (e *Engine) StopAll(ctx context.Context) error {
 }
 
 // verify checks every file of a save against its manifest (save.Verify),
-// counting the bytes read.
-func (e *Engine) verify(dir string) (*save.Manifest, error) {
-	m, err := save.Verify(dir)
+// counting the bytes read. Background checks hash one file at a time.
+func (e *Engine) verify(dir string) (*save.Manifest, error) { return e.verifyWith(dir, 1) }
+
+// verifyNow is verify for a restore someone is waiting on: files are hashed
+// on every CPU at once.
+func (e *Engine) verifyNow(dir string) (*save.Manifest, error) {
+	return e.verifyWith(dir, goruntime.GOMAXPROCS(0))
+}
+
+func (e *Engine) verifyWith(dir string, workers int) (*save.Manifest, error) {
+	m, err := save.VerifyWith(dir, workers)
 	if err == nil {
 		e.verified.Add(m.Size())
 	}
@@ -1690,18 +1699,29 @@ func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, 
 		return nil, nil, err
 	}
 	fetched := time.Since(start)
+	// the base its filesystem is a delta against is checked while the save's
+	// own files are (both are mostly hashing: separate cores)
+	var baseErr error
+	baseDone := make(chan struct{})
+	if hdr, herr := save.ReadManifest(e.saveDir(saveID)); herr == nil {
+		go func() { defer close(baseDone); baseErr = e.checkBase(ctx, hdr, nil) }()
+	} else {
+		close(baseDone) // verify reports the unreadable manifest
+	}
 	if m == nil { // already here: verified before every restore
-		m, err = e.verify(e.saveDir(saveID))
+		m, err = e.verifyNow(e.saveDir(saveID))
 	} // else just downloaded, verified as it was put in place: not read again
+	<-baseDone
 	if errors.Is(err, save.ErrCorrupt) && e.remoteOn() && sv.Uploaded {
 		// damaged here, intact in object storage: fetch it again
 		e.log.Error("save failed verification; fetching it again from object storage", "save", saveID, "err", err)
 		if fm, ferr := e.fetch(ctx, saveID); ferr == nil {
 			m, err = fm, nil
+			baseErr = e.checkBase(ctx, m, nil) // the base the verified manifest names
 		}
 	}
 	if err == nil {
-		err = e.checkBase(ctx, m, nil) // the base its filesystem is a delta against
+		err = baseErr
 		if errors.Is(err, errBaseMissing) {
 			return nil, nil, fmt.Errorf("%w: save %s needs its base, which is not here and could not be fetched now (%v); try again later", ErrConflict, saveID, err)
 		}
