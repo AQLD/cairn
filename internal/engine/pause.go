@@ -124,10 +124,14 @@ func (e *Engine) wakeLocked(ctx context.Context, id string) error {
 	if err := e.store.SetWorkspaceState(ctx, id, store.Resuming); err != nil {
 		return err
 	}
+	var fetched *save.Manifest
 	if psv, err := e.store.GetSave(ctx, w.PausedSave); err == nil {
-		_ = e.ensureLocal(ctx, psv) // a pause save kept only in object storage
+		fetched, _ = e.ensureLocal(ctx, psv) // a pause save kept only in object storage
 	}
-	_, verr := save.Verify(e.saveDir(w.PausedSave))
+	var verr error
+	if fetched == nil { // just downloaded is verified already
+		_, verr = e.verify(e.saveDir(w.PausedSave))
+	}
 	if verr == nil {
 		verr = e.cfg.Failpoints.Check(failpoint.WakeBeforeRestore)
 		if failpoint.Crashed(verr) {

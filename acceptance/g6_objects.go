@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/AQLD/cairn/client"
@@ -105,6 +107,30 @@ func init() {
 		Equal(e, "content after self-repair", e.Read(ws.ID, "work.txt"), "the real content")
 	})
 
+	register("G6.5.4", func(e *Env) {
+		withObjectStore(e)
+		ws := e.Workspace("read-once")
+		e.Write(ws.ID, "big.bin", strings.Repeat("0123456789abcdef", 1<<16)) // 1 MiB
+		sv := e.Save(ws.ID)
+		e.Must(e.Engine.SyncRemote(e.Ctx))
+
+		// a save that is here is verified before every restore: one pass
+		before := verifiedBytes(e)
+		e.Resume(sv.ID)
+		local := verifiedBytes(e) - before
+		if local <= 0 {
+			e.T.Fatalf("restoring a save that is here verified %d bytes, want every byte of it", local)
+		}
+
+		// only in object storage: downloaded, verified as it is put in place,
+		// and restored from that copy without a second pass
+		e.Must(os.RemoveAll(e.Engine.SaveDir(sv.ID)))
+		before = verifiedBytes(e)
+		e.Resume(sv.ID)
+		Equal(e, "bytes verified restoring a downloaded save", verifiedBytes(e)-before, local)
+		Equal(e, "content after the restore", len(e.Read(ws.ID, "big.bin")), 1<<20)
+	})
+
 	register("G7.7", func(e *Env) {
 		withObjectStore(e)
 		ws := e.Workspace("on-the-lost-server")
@@ -143,4 +169,20 @@ func init() {
 			Equal(e, "the process carries on elsewhere", running(e, copies[0].ID).PID, pid)
 		}
 	})
+}
+
+// verifiedBytes is how many bytes of saves the engine has read to verify them.
+func verifiedBytes(e *Env) int64 {
+	e.T.Helper()
+	text, err := e.C.Metrics(e.Ctx)
+	e.Must(err)
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "cairn_save_verified_bytes_total "); ok {
+			n, err := strconv.ParseFloat(v, 64)
+			e.Must(err)
+			return int64(n)
+		}
+	}
+	e.T.Fatalf("no cairn_save_verified_bytes_total in the metrics:\n%s", text)
+	return 0
 }

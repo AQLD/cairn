@@ -157,11 +157,12 @@ type Engine struct {
 	bases     baseState     // bases.go
 
 	mu           sync.Mutex
-	diskErr      error       // why new workspaces get no disk image; nil if they do
-	pressured    atomic.Bool // the disk pressure guard has frozen workspace filesystems
-	startedAt    time.Time   // when this engine opened
-	needsRepair  sync.Map    // workspace ID -> true: its disk hit write errors the guard saw
-	deleting     sync.Map    // workspace ID -> true: being deleted, so the guard leaves its disk thawed
+	diskErr      error        // why new workspaces get no disk image; nil if they do
+	pressured    atomic.Bool  // the disk pressure guard has frozen workspace filesystems
+	verified     atomic.Int64 // bytes of saves read to verify them (metrics; restores read a save once)
+	startedAt    time.Time    // when this engine opened
+	needsRepair  sync.Map     // workspace ID -> true: its disk hit write errors the guard saw
+	deleting     sync.Map     // workspace ID -> true: being deleted, so the guard leaves its disk thawed
 	saveTimeMu   sync.Mutex
 	lastSave     time.Time  // the newest save time handed out (saveTime)
 	movedTo      sync.Map   // workspace ID -> the engine that adopted it (owner.go)
@@ -488,6 +489,19 @@ func (e *Engine) StopAll(ctx context.Context) error {
 	}
 	return first
 }
+
+// verify checks every file of a save against its manifest (save.Verify),
+// counting the bytes read.
+func (e *Engine) verify(dir string) (*save.Manifest, error) {
+	m, err := save.Verify(dir)
+	if err == nil {
+		e.verified.Add(m.Size())
+	}
+	return m, err
+}
+
+// VerifiedBytes is how many bytes of saves this engine has read to verify them.
+func (e *Engine) VerifiedBytes() int64 { return e.verified.Load() }
 
 // Counts reports workspaces and saves by state, for metrics.
 func (e *Engine) Counts(ctx context.Context) (*store.Counts, error) { return e.store.Counts(ctx) }
@@ -1488,9 +1502,9 @@ func (e *Engine) verifySave(ctx context.Context, id string, seen map[string]bool
 		if e.remoteOn() && sv.Uploaded {
 			// missing or damaged here: the copy in object storage stands in
 			_, statErr := os.Stat(filepath.Join(e.saveDir(id), save.ManifestFile))
-			_, verr := save.Verify(e.saveDir(id))
+			_, verr := e.verify(e.saveDir(id))
 			if statErr != nil || verr != nil {
-				if err := e.fetch(ctx, id); err != nil {
+				if _, err := e.fetch(ctx, id); err != nil {
 					e.log.Error("could not fetch save from object storage", "save", id, "err", err)
 				}
 			}
@@ -1519,7 +1533,7 @@ func (e *Engine) verifySave(ctx context.Context, id string, seen map[string]bool
 
 // verifyWithBase checks a save's files and every byte of its base.
 func (e *Engine) verifyWithBase(ctx context.Context, id string, seen map[string]bool) error {
-	m, err := save.Verify(e.saveDir(id))
+	m, err := e.verify(e.saveDir(id))
 	if err != nil {
 		return err
 	}
@@ -1671,16 +1685,19 @@ func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, 
 		return nil, nil, fmt.Errorf("%w: save %s is %s", ErrConflict, saveID, sv.State)
 	}
 	start := time.Now()
-	if err := e.ensureLocal(ctx, sv); err != nil {
+	m, err := e.ensureLocal(ctx, sv)
+	if err != nil {
 		return nil, nil, err
 	}
 	fetched := time.Since(start)
-	m, err := save.Verify(e.saveDir(saveID))
+	if m == nil { // already here: verified before every restore
+		m, err = e.verify(e.saveDir(saveID))
+	} // else just downloaded, verified as it was put in place: not read again
 	if errors.Is(err, save.ErrCorrupt) && e.remoteOn() && sv.Uploaded {
 		// damaged here, intact in object storage: fetch it again
 		e.log.Error("save failed verification; fetching it again from object storage", "save", saveID, "err", err)
-		if ferr := e.fetch(ctx, saveID); ferr == nil {
-			m, err = save.Verify(e.saveDir(saveID))
+		if fm, ferr := e.fetch(ctx, saveID); ferr == nil {
+			m, err = fm, nil
 		}
 	}
 	if err == nil {
@@ -2097,7 +2114,7 @@ func (e *Engine) recover(ctx context.Context) error {
 			// its own files verify. Only damage to those discards it: a base that
 			// is missing or unreachable now, or damaged, is a reason to mark it
 			// so, not to delete a save that may still be restored later.
-			m, err := save.Verify(e.saveDir(sv.ID))
+			m, err := e.verify(e.saveDir(sv.ID))
 			if err != nil && !errors.Is(err, save.ErrCorrupt) {
 				e.log.Error("could not check a save committed before a crash; it stays pending", "save", sv.ID, "err", err)
 				continue
