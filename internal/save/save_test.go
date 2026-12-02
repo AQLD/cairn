@@ -199,3 +199,45 @@ func TestUntarDirAcceptsDotPrefixedArchives(t *testing.T) {
 		t.Fatalf("want ErrCorrupt, got %v", err)
 	}
 }
+
+// Files are verified in parallel: damage in any one of them, not only the
+// first, fails the save, and the error names the first damaged file in
+// manifest order whatever order the hashing finished in.
+func TestVerifyCatchesDamageInEveryFile(t *testing.T) {
+	names := []string{RootfsFile, MemoryDir + "/a.img", MemoryDir + "/b.img", MemoryDir + "/c.img"}
+	build := func(t *testing.T) string {
+		root := t.TempDir()
+		b, err := NewBuilder(root, Manifest{SaveID: "sv_5", Kind: Full})
+		must(t, err)
+		_, err = b.MemoryDir()
+		must(t, err)
+		for _, n := range names {
+			must(t, b.WriteFile(n, strings.NewReader(strings.Repeat(n, 4096))))
+		}
+		_, err = b.Commit()
+		must(t, err)
+		return filepath.Join(root, "sv_5")
+	}
+	flip := func(t *testing.T, dir, name string) {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		data, err := os.ReadFile(p)
+		must(t, err)
+		data[len(data)/2] ^= 0xff
+		must(t, os.WriteFile(p, data, 0o600))
+	}
+	for _, n := range names {
+		dir := build(t)
+		flip(t, dir, n)
+		if _, err := VerifyWith(dir, 4); !errors.Is(err, ErrCorrupt) || !strings.Contains(err.Error(), n) {
+			t.Fatalf("damaged %s: got %v, want ErrCorrupt naming it", n, err)
+		}
+	}
+	dir := build(t)
+	flip(t, dir, names[3])
+	flip(t, dir, names[1])
+	for range 20 {
+		if _, err := VerifyWith(dir, 4); err == nil || !strings.Contains(err.Error(), names[1]) {
+			t.Fatalf("two damaged files: got %v, want the first in manifest order (%s)", err, names[1])
+		}
+	}
+}

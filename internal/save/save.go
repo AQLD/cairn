@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -304,7 +305,12 @@ func ReadManifest(dir string) (*Manifest, error) {
 
 // Verify reads the manifest and checks every file's size and checksum. A save
 // must pass Verify before anything is restored from it.
-func Verify(dir string) (*Manifest, error) {
+func Verify(dir string) (*Manifest, error) { return VerifyWith(dir, 1) }
+
+// VerifyWith is Verify hashing up to workers files at once: for a restore
+// someone waits on, not for background checks that share the CPUs with
+// running workspaces.
+func VerifyWith(dir string, workers int) (*Manifest, error) {
 	m, err := ReadManifest(dir)
 	if err != nil {
 		return nil, err
@@ -313,15 +319,42 @@ func Verify(dir string) (*Manifest, error) {
 		if err := validName(f.Name); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
 		}
+	}
+	// One file's SHA-256 cannot be split across cores, but files can: on CPUs
+	// where Go hashes without SHA instructions (no AVX, e.g. Atom/Celeron) a
+	// restore otherwise waits for each file in turn.
+	errs := make([]error, len(m.Files))
+	parallel(len(m.Files), workers, func(i int) {
+		f := m.Files[i]
 		sum, size, err := hashFile(filepath.Join(dir, filepath.FromSlash(f.Name)))
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %v", ErrCorrupt, f.Name, err)
+			errs[i] = fmt.Errorf("%w: %s: %v", ErrCorrupt, f.Name, err)
+		} else if size != f.Size || sum != f.SHA256 {
+			errs[i] = fmt.Errorf("%w: %s does not match its checksum", ErrCorrupt, f.Name)
 		}
-		if size != f.Size || sum != f.SHA256 {
-			return nil, fmt.Errorf("%w: %s does not match its checksum", ErrCorrupt, f.Name)
+	})
+	for _, err := range errs { // the first damaged file in manifest order
+		if err != nil {
+			return nil, err
 		}
 	}
 	return m, nil
+}
+
+// parallel calls fn(0..n-1), up to workers at once, and returns when all
+// have returned.
+func parallel(n, workers int, fn func(i int)) {
+	sem := make(chan struct{}, max(1, workers))
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			fn(i)
+		}()
+	}
+	wg.Wait()
 }
 
 // CleanupTemp removes half-written saves left behind by a crash.

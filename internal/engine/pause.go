@@ -130,7 +130,7 @@ func (e *Engine) wakeLocked(ctx context.Context, id string) error {
 	}
 	var verr error
 	if fetched == nil { // just downloaded is verified already
-		_, verr = e.verify(e.saveDir(w.PausedSave))
+		_, verr = e.verifyNow(e.saveDir(w.PausedSave))
 	}
 	if verr == nil {
 		verr = e.cfg.Failpoints.Check(failpoint.WakeBeforeRestore)
