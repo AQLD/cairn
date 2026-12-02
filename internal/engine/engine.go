@@ -2032,7 +2032,9 @@ func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec,
 			e.log.Warn("base cannot be shared; copying it", "base", m.Base.SHA256, "err", rerr)
 		}
 	}
+	t0 := time.Now()
 	err := v.prepare()
+	t1 := time.Now()
 	if err == nil && v.lower != "" {
 		extracted = time.Now() // every file from the base is older than this
 		err = e.untarFile(filepath.Join(e.saveDir(saveID), save.DeltaFile), v.path, fs, save.ApplyDelta)
@@ -2042,12 +2044,16 @@ func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec,
 		err = e.untarFile(filepath.Join(e.saveDir(saveID), save.RootfsFile), v.path, fs, save.UntarDir)
 	}
 	err = diskFull(err, ws)
+	t2 := time.Now()
 	if err == nil {
 		err = v.release()
 	}
 	if err != nil {
 		_ = v.remove()
 	}
+	// with "restored": which part of extraction a slow restore waited on
+	e.log.Info("extracted", "save", saveID, "prepare_ms", t1.Sub(t0).Milliseconds(),
+		"apply_ms", t2.Sub(t1).Milliseconds(), "release_ms", time.Since(t2).Milliseconds())
 	return extracted, err
 }
 
