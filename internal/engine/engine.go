@@ -1670,9 +1670,11 @@ func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, 
 	default:
 		return nil, nil, fmt.Errorf("%w: save %s is %s", ErrConflict, saveID, sv.State)
 	}
+	start := time.Now()
 	if err := e.ensureLocal(ctx, sv); err != nil {
 		return nil, nil, err
 	}
+	fetched := time.Since(start)
 	m, err := save.Verify(e.saveDir(saveID))
 	if errors.Is(err, save.ErrCorrupt) && e.remoteOn() && sv.Uploaded {
 		// damaged here, intact in object storage: fetch it again
@@ -1694,6 +1696,9 @@ func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, 
 		}
 		return nil, nil, err
 	}
+	// where a restore's time goes, for tuning on real hardware (with "restored")
+	e.log.Info("save ready", "save", saveID, "fetch_ms", fetched.Milliseconds(),
+		"verify_ms", (time.Since(start) - fetched).Milliseconds(), "size", sv.Size)
 	return sv, m, nil
 }
 
@@ -1777,6 +1782,7 @@ func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, sa
 	if err := e.needSpace("restoring the save", restoreSize(m)); err != nil {
 		return err
 	}
+	start := time.Now()
 	extracted, err := e.extractSave(saveID, m, next, ws)
 	if errors.Is(err, ErrInsufficientStorage) && next.image {
 		// A save of a full disk can need a few more blocks than it had once
@@ -1790,6 +1796,7 @@ func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, sa
 	if err != nil {
 		return noSpace(err)
 	}
+	extractTook := time.Since(start)
 	if err := e.cfg.Failpoints.Check(beforeSwap); err != nil {
 		return err
 	}
@@ -1819,10 +1826,18 @@ func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, sa
 		e.log.Warn("could not record workspace base", "workspace", spec.ID, "err", err)
 	}
 
+	swapTook := time.Since(start) - extractTook
 	if m.Kind == save.Full {
-		return e.cfg.Runtime.Restore(ctx, spec, filepath.Join(e.saveDir(saveID), save.MemoryDir))
+		err = e.cfg.Runtime.Restore(ctx, spec, filepath.Join(e.saveDir(saveID), save.MemoryDir))
+	} else {
+		err = e.cfg.Runtime.Start(ctx, spec)
 	}
-	return e.cfg.Runtime.Start(ctx, spec)
+	if err == nil {
+		e.log.Info("restored", "save", saveID, "workspace", spec.ID, "kind", string(m.Kind),
+			"extract_ms", extractTook.Milliseconds(), "swap_ms", swapTook.Milliseconds(),
+			"start_ms", (time.Since(start) - extractTook - swapTook).Milliseconds())
+	}
+	return err
 }
 
 // restoreSize is how much a save's filesystem takes to restore, about.
