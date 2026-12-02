@@ -326,7 +326,16 @@ func init() {
 				return toolResult{}, err
 			}
 			s.use(ws.ID)
-			return text("Workspace %s is back at save %s (%s).", ws.ID, a.Save, ws.State), nil
+			msg := fmt.Sprintf("Workspace %s is back at save %s (%s).", ws.ID, a.Save, ws.State)
+			if sv, err := s.c.GetSave(ctx, a.Save); err == nil {
+				if calls, err := s.c.CallsSince(ctx, ws.ID, sv.CreatedAt); err == nil && len(calls) > 0 {
+					msg += fmt.Sprintf(" Rewinding did not undo the %d request(s) made with secrets since that save; check whether they changed anything elsewhere:", len(calls))
+					for _, ev := range calls {
+						msg += "\n- " + ev.Summary
+					}
+				}
+			}
+			return text("%s", msg), nil
 		},
 	})
 

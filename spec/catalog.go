@@ -552,6 +552,7 @@ var Catalog = []Scenario{
 					{ID: "G18.7.2", Title: "A crash while a full save keeps its workspace running loses nothing", Proves: "Killed while the workspace is frozen for the save or just after it carries on, the engine comes back with the save ready and the same processes still running (never restarted from files), and the save resumes.", Milestone: E3, Needs: []Need{NeedFullSave, NeedPersistent, NeedInProcess}},
 					{ID: "G18.7.3", Title: "Keeping running is honest on every runtime", Proves: "A quick save asked to keep running behaves as any quick save; a runtime without full saves refuses with unsupported_by_runtime.", Milestone: E3},
 				}},
+			{ID: "G18.8", Title: "Rewinding lists the requests made with secrets since the save, which it does not undo", Proves: "A rewind puts the workspace back but not what its calls changed elsewhere. Every request that carried a secret is recorded (method, host, path and status, by secret name, never the value or the query); after a rewind, the CLI and the MCP rewind tool list those made since the save.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
 		},
 	},
 	{

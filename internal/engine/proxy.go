@@ -20,6 +20,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -272,6 +273,9 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 		return
 	}
 	defer resp.Body.Close()
+	if len(values) > 0 {
+		p.noteCall(r, host, resp.StatusCode, values)
+	}
 	removeHopHeaders(resp.Header)
 	for k, vs := range resp.Header {
 		for _, v := range vs {
@@ -280,6 +284,27 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+// noteCall records a request that carried secrets: the calls a workspace
+// made with credentials are the ones that can change things elsewhere, which
+// no rewind undoes (`cairn resume` lists those made since the save). Method,
+// host and path only: the query, headers and body can hold values.
+func (p *proxy) noteCall(r *http.Request, host string, status int, values map[string]string) {
+	var names []string
+	for name, ph := range p.spec.Placeholders {
+		for _, used := range values {
+			if used == ph {
+				names = append(names, name)
+				break
+			}
+		}
+	}
+	sort.Strings(names)
+	path := r.URL.EscapedPath()
+	p.e.note(context.WithoutCancel(r.Context()), p.ws, "secret_call",
+		fmt.Sprintf("%s %s%s → %d (with %s)", r.Method, host, path, status, strings.Join(names, ", ")), nil,
+		map[string]any{"method": r.Method, "host": host, "path": path, "status": status, "secrets": names})
 }
 
 type errSecretRefused struct{ name string }

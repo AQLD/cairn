@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -396,6 +397,55 @@ func init() {
 			if !ok || strings.Contains(out, sha("Bearer "+value)) {
 				e.T.Fatalf("copy %s: the source's placeholder was swapped for the value: %s", c.ID, out)
 			}
+		}
+	})
+}
+
+func init() {
+	register("G18.8", func(e *Env) {
+		w := newSecretWorld(e)
+		value := secretValue()
+		_, err := e.C.SetSecret(e.Ctx, "API_TOKEN", value, []string{w.allowedIP})
+		e.Must(err)
+		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "calls-out", Secrets: []string{"API_TOKEN"}})
+		e.Must(err)
+		sv := e.Save(ws.ID)
+		// after the save: one request with the secret (a query that must not
+		// be recorded), one without
+		if out, ok := call(e, ws.ID, "https://"+w.allowedIP+":8443/v1/charges?amount=4200&key=q", map[string]string{"Authorization": "Bearer $API_TOKEN"}); !ok {
+			e.T.Fatalf("request through the proxy failed: %s", out)
+		}
+		if out, ok := call(e, ws.ID, "https://"+w.allowedIP+":8443/public", map[string]string{"Accept": "text/plain"}); !ok {
+			e.T.Fatalf("request without a secret failed: %s", out)
+		}
+		_, err = e.C.Resume(e.Ctx, sv.ID)
+		e.Must(err)
+
+		calls, err := e.C.CallsSince(e.Ctx, ws.ID, sv.CreatedAt)
+		e.Must(err)
+		if len(calls) != 1 {
+			e.T.Fatalf("requests with secrets since the save: %d (%+v), want the one", len(calls), calls)
+		}
+		c := calls[0]
+		for _, want := range []string{"/v1/charges", w.allowedIP, "API_TOKEN", "200"} {
+			if !strings.Contains(c.Summary, want) {
+				e.T.Fatalf("recorded call %q does not name %q", c.Summary, want)
+			}
+		}
+		all := fmt.Sprint(c.Summary, c.Data)
+		if strings.Contains(all, value) || strings.Contains(all, "amount=4200") {
+			e.T.Fatalf("recorded call holds the secret's value or the query: %s", all)
+		}
+		// an agent rewinding through MCP is told
+		m := startMCP(e)
+		m.initialize()
+		sv2 := e.Save(ws.ID)
+		if out, ok := call(e, ws.ID, "https://"+w.allowedIP+":8443/v1/refunds", map[string]string{"X-Api-Key": "$API_TOKEN"}); !ok {
+			e.T.Fatalf("second request failed: %s", out)
+		}
+		text := m.ok("rewind", map[string]any{"save": sv2.ID})
+		if !strings.Contains(text, "/v1/refunds") || strings.Contains(text, "/v1/charges") {
+			e.T.Fatalf("the rewind tool's answer does not list the one request since its save: %s", text)
 		}
 	})
 }
