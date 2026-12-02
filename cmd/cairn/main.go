@@ -395,6 +395,14 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			return 1, err
 		}
 		fmt.Println(ws.ID)
+		if sv, err := c.GetSave(ctx, args[0]); err == nil {
+			if calls, err := c.CallsSince(ctx, ws.ID, sv.CreatedAt); err == nil && len(calls) > 0 {
+				fmt.Fprintf(os.Stderr, "cairn: since this save the workspace made %d request(s) with secrets; rewinding did not undo them:\n", len(calls))
+				for _, ev := range calls {
+					fmt.Fprintf(os.Stderr, "  %s %s\n", ev.Time.Local().Format(time.TimeOnly), ev.Summary)
+				}
+			}
+		}
 
 	case "copy":
 		fs := flag.NewFlagSet("copy", flag.ContinueOnError)

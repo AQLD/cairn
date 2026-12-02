@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 138 | 2 | 2 |
-| E4 | 55 | 6 | 1 |
+| E4 | 56 | 6 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -463,6 +463,7 @@ An agent's computer keeps a tree of its past states, cheap enough to checkpoint 
   - ✅ **G18.7.1** Processes keep running through a full save that keeps the workspace running · E3 · needs full_save, persistent_processes
   - ✅ **G18.7.2** A crash while a full save keeps its workspace running loses nothing · E3 · needs full_save, persistent_processes, in_process
   - ✅ **G18.7.3** Keeping running is honest on every runtime · E3
+- ✅ **G18.8** Rewinding lists the requests made with secrets since the save, which it does not undo · E4 · needs network_control, in_process
 
 ## G19 Agents and people share the computer
 

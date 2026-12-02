@@ -140,3 +140,21 @@ func (c *Client) Audit(ctx context.Context, key string, q EventQuery) ([]Event, 
 	}
 	return out.Events, c.do(ctx, http.MethodGet, "/v1/audit?"+v.Encode(), nil, &out)
 }
+
+// CallsSince returns the requests a workspace sent with secrets after t
+// (activity events of kind secret_call), oldest first: the calls that may
+// have changed things outside the workspace, which rewinding it to a save
+// from t does not undo.
+func (c *Client) CallsSince(ctx context.Context, workspaceID string, t time.Time) ([]Event, error) {
+	evs, err := c.Events(ctx, workspaceID, EventQuery{Kind: "secret_call", Last: 1000})
+	if err != nil {
+		return nil, err
+	}
+	var out []Event
+	for _, ev := range evs {
+		if ev.Time.After(t) {
+			out = append(out, ev)
+		}
+	}
+	return out, nil
+}
