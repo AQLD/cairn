@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 137 | 3 | 2 |
+| E3 | 138 | 2 | 2 |
 | E4 | 55 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -264,7 +264,7 @@ Every save either restores exactly or is refused with a clear error. Gate: **E2*
 - 📂 **G6.5** Saves live in object storage and survive the server · E2 · needs in_process
   - ✅ **G6.5.1** A dropped storage connection mid-upload is retried or fails cleanly · E2 · needs in_process
   - ✅ **G6.5.2** Downloaded saves are verified before use · E2 · needs in_process
-  - ⏳ **G6.5.3** Saves work with the common S3-compatible stores · E3 · needs object_storage
+  - ✅ **G6.5.3** Saves work with the common S3-compatible stores · E3 · needs object_storage, in_process
   - ✅ **G6.5.4** A save downloaded for a restore is read once to verify it, not twice · E3 · needs in_process
 - ⏳ **G6.6** Saves restore on another CPU type · E2 · needs full_save, linux_bench
 - ✅ **G6.7** Saves restore after a gVisor upgrade · E2 · needs full_save, in_process

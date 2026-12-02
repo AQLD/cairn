@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/AQLD/cairn/client"
 	"github.com/AQLD/cairn/internal/engine"
@@ -105,6 +107,36 @@ func init() {
 		e.Write(ws.ID, "work.txt", "changed again")
 		e.Resume(sv.ID)
 		Equal(e, "content after self-repair", e.Read(ws.ID, "work.txt"), "the real content")
+	})
+
+	register("G6.5.3", func(e *Env) {
+		// a fresh prefix in the store under test, so runs never meet
+		raw := os.Getenv("CAIRN_TEST_S3")
+		store, err := objstore.Open(raw)
+		e.Must(err)
+		store = objstore.WithPrefix(store, fmt.Sprintf("cairn-test-%d", time.Now().UnixNano()))
+		e.RestartWith(func(c *engine.Config) { c.Objects = store })
+		ws := e.Workspace("real-store")
+		e.Write(ws.ID, "work.txt", "made here")
+		e.Write(ws.ID, "big.bin", strings.Repeat("cairn", 2<<20)) // 10 MB: more than one part
+		sv := e.Save(ws.ID)
+		e.Must(e.Engine.SyncRemote(e.Ctx))
+		got, err := e.C.GetSave(e.Ctx, sv.ID)
+		e.Must(err)
+		Equal(e, "uploaded", got.Uploaded, true)
+
+		// this server loses its copy: a copy comes back from the store, verified
+		e.Must(os.RemoveAll(e.Engine.SaveDir(sv.ID)))
+		copies, err := e.C.Copy(e.Ctx, sv.ID, 1)
+		e.Must(err)
+		Equal(e, "file from the store", e.Read(copies[0].ID, "work.txt"), "made here")
+		Equal(e, "big file from the store", len(e.Read(copies[0].ID, "big.bin")), 10<<20)
+		// leave the store as found
+		keys, err := store.List(e.Ctx, "")
+		e.Must(err)
+		for _, k := range keys {
+			_ = store.Delete(e.Ctx, k)
+		}
 	})
 
 	register("G6.5.4", func(e *Env) {
