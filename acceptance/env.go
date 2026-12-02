@@ -102,8 +102,14 @@ func (e *Env) shutdown() {
 	}
 	e.stop()
 	unmountAll(e.DataDir)
-	if left := leakedSandboxes(e.firstDir); len(left) > 0 {
-		unmountAll(e.firstDir)
+	// every folder the scenario made (t.TempDir) shares one parent: engines of
+	// its own (cairnd processes, other runtimes) keep their sandboxes there too
+	if e.firstDir == "" {
+		return
+	}
+	root := filepath.Dir(e.firstDir)
+	if left := leakedSandboxes(root); len(left) > 0 {
+		unmountAll(root)
 		var b strings.Builder
 		for pid, cmd := range left {
 			fmt.Fprintf(&b, "\n  %d %.200s", pid, cmd)

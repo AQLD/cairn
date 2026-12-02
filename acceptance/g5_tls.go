@@ -111,6 +111,7 @@ func startTLSEngine(e *Env) *tlsEngine {
 			_ = te.proc.Process.Kill()
 			<-done
 		}
+		reapSandboxes(data) // --pause-on-shutdown=false: its sandboxes outlive it
 	})
 	c := te.client(e, te.ca.file)
 	deadline := time.Now().Add(60 * time.Second)

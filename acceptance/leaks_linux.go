@@ -47,3 +47,29 @@ func leakedSandboxes(dir string) map[int]string {
 	}
 	return left
 }
+
+// reapSandboxes kills every sandbox still running under dir, for a scenario
+// that ran cairnd as a process of its own: such an engine stops without
+// stopping its sandboxes (they outlive engines by design), so the scenario
+// that started it must end them.
+func reapSandboxes(dir string) {
+	for pid := range sandboxesUnder(dir) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+}
+
+// waitExited waits up to 10 s until pid has exited (gone, or a zombie its
+// parent has not reaped yet).
+func waitExited(pid int) {
+	for range 100 {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		if b, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat")); err != nil {
+			return
+		} else if i := bytes.LastIndexByte(b, ')'); i > 0 && i+2 < len(b) && (b[i+2] == 'Z' || b[i+2] == 'X') {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
