@@ -202,9 +202,9 @@ func (e *Engine) makeWarm(ctx context.Context, template string) error {
 	}
 	if warmSave != "" {
 		// a copy of the warmed-up template: its processes already running
-		_, m, err := e.readySave(internal(ctx), warmSave)
+		_, m, later, err := e.readySave(internal(ctx), warmSave)
 		if err == nil {
-			err = e.restoreInto(ctx, rs, spec, warmSave, m, "")
+			err = e.restoreInto(ctx, rs, spec, warmSave, m, later, "")
 		}
 		if err != nil {
 			discard()

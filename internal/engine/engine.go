@@ -160,6 +160,7 @@ type Engine struct {
 	mu           sync.Mutex
 	diskErr      error        // why new workspaces get no disk image; nil if they do
 	pressured    atomic.Bool  // the disk pressure guard has frozen workspace filesystems
+	recheck      sync.Map     // save ID -> *sync.Mutex: one full recheck at a time (recheckSave)
 	verified     atomic.Int64 // bytes of saves read to verify them (metrics; restores read a save once)
 	startedAt    time.Time    // when this engine opened
 	needsRepair  sync.Map     // workspace ID -> true: its disk hit write errors the guard saw
@@ -501,6 +502,16 @@ func (e *Engine) verifyNow(dir string) (*save.Manifest, error) {
 	return e.verifyWith(dir, goruntime.GOMAXPROCS(0))
 }
 
+// verifyNowExcept is verifyNow leaving out the file fs, which the caller
+// hashes while extracting it.
+func (e *Engine) verifyNowExcept(dir string, fs *save.File) (*save.Manifest, error) {
+	m, err := save.VerifyExcept(dir, goruntime.GOMAXPROCS(0), fs.Name)
+	if err == nil {
+		e.verified.Add(m.Size() - fs.Size)
+	}
+	return m, err
+}
+
 func (e *Engine) verifyWith(dir string, workers int) (*save.Manifest, error) {
 	m, err := save.VerifyWith(dir, workers)
 	if err == nil {
@@ -743,7 +754,7 @@ func (e *Engine) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 // its own ID and name: a copy that keeps the original's identity. Recorded
 // first (creating, from the save), so recovery finishes or undoes it like a
 // copy. The caller holds the workspace's lock and a heavy slot.
-func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest) (*Workspace, error) {
+func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest, later unchecked) (*Workspace, error) {
 	if m.Workspace == nil {
 		return nil, fmt.Errorf("%w: save %s does not describe its workspace (an older engine made it); copy it instead", ErrConflict, saveID)
 	}
@@ -768,7 +779,7 @@ func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest)
 	if err := os.MkdirAll(e.workspaceDir(id), 0o700); err != nil {
 		return nil, err
 	}
-	if err := e.restoreInto(ctx, rs, spec, saveID, m, failpoint.CopyBeforeRunning); err != nil {
+	if err := e.restoreInto(ctx, rs, spec, saveID, m, later, failpoint.CopyBeforeRunning); err != nil {
 		return nil, err
 	}
 	if err := e.store.SetWorkspaceState(ctx, id, store.Running); err != nil {
@@ -1652,78 +1663,118 @@ func (e *Engine) saveForKey(ctx context.Context, key, workspaceID string) (*Save
 	return e.toSave(sv), nil
 }
 
-// readySave loads a save and verifies every byte before anything uses it,
-// and checks that this engine's runtime can restore it.
-func (e *Engine) readySave(ctx context.Context, saveID string) (*store.Save, *save.Manifest, error) {
-	sv, m, err := e.verifiedSave(ctx, saveID)
+// readySave loads a save to restore and checks that this engine's runtime
+// can restore it. Every byte is verified before anything uses it, but its
+// filesystem and base only by the restore itself (restoreInto), alongside
+// extraction: what is left is returned as later.
+func (e *Engine) readySave(ctx context.Context, saveID string) (*store.Save, *save.Manifest, unchecked, error) {
+	return e.readySaveFor(ctx, saveID, 1)
+}
+
+// readySaveFor is readySave for restores that extract the save n times: more
+// than once, it is verified once up front instead of by every extraction.
+func (e *Engine) readySaveFor(ctx context.Context, saveID string, n int) (*store.Save, *save.Manifest, unchecked, error) {
+	sv, m, later, err := e.loadSave(ctx, saveID, n == 1)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unchecked{}, err
 	}
 	if m.Kind == save.Full && m.Runtime != e.cfg.Runtime.Name() {
-		return nil, nil, fmt.Errorf("%w: full save made by runtime %q cannot restore on %q", ErrConflict, m.Runtime, e.cfg.Runtime.Name())
+		return nil, nil, unchecked{}, fmt.Errorf("%w: full save made by runtime %q cannot restore on %q", ErrConflict, m.Runtime, e.cfg.Runtime.Name())
 	}
-	return sv, m, nil
+	return sv, m, later, nil
+}
+
+// unchecked is what a restore must still verify of a save while it extracts
+// it: its filesystem file (hashed as it is read) and its base. Neither is
+// used before the check passes.
+type unchecked struct {
+	fs   *save.File
+	base bool
 }
 
 // verifiedSave loads a ready save, fetching it from object storage if it is
 // not here, and verifies every byte of it and of its base.
 func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, *save.Manifest, error) {
+	sv, m, _, err := e.loadSave(ctx, saveID, false)
+	return sv, m, err
+}
+
+// loadSave is verifiedSave; with deferChecks, the save's filesystem file and
+// its base are left to the caller, as returned.
+func (e *Engine) loadSave(ctx context.Context, saveID string, deferChecks bool) (*store.Save, *save.Manifest, unchecked, error) {
+	var later unchecked
 	sv, err := e.store.GetSave(ctx, saveID)
 	if errors.Is(err, store.ErrNotFound) {
 		// another server may have uploaded it after this one started
 		if lerr := e.learnRemote(ctx, saveID); lerr != nil {
-			return nil, nil, lerr
+			return nil, nil, unchecked{}, lerr
 		}
 		sv, err = e.store.GetSave(ctx, saveID)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unchecked{}, err
 	}
 	if sv.Auto && !isInternal(ctx) { // the engine restores its own (a warm save)
-		return nil, nil, errAutoSave(saveID)
+		return nil, nil, unchecked{}, errAutoSave(saveID)
 	}
 	switch sv.State {
 	case store.SaveReady:
 	case store.SavePending:
-		return nil, nil, ErrNotFound
+		return nil, nil, unchecked{}, ErrNotFound
 	case store.SaveCorrupt:
-		return nil, nil, fmt.Errorf("%w: save %s failed verification earlier", ErrCorrupt, saveID)
+		return nil, nil, unchecked{}, fmt.Errorf("%w: save %s failed verification earlier", ErrCorrupt, saveID)
 	case store.SaveDeleted:
-		return nil, nil, fmt.Errorf("%w: save %s is deleted; undelete it first", ErrConflict, saveID)
+		return nil, nil, unchecked{}, fmt.Errorf("%w: save %s is deleted; undelete it first", ErrConflict, saveID)
 	default:
-		return nil, nil, fmt.Errorf("%w: save %s is %s", ErrConflict, saveID, sv.State)
+		return nil, nil, unchecked{}, fmt.Errorf("%w: save %s is %s", ErrConflict, saveID, sv.State)
 	}
 	start := time.Now()
 	m, err := e.ensureLocal(ctx, sv)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unchecked{}, err
 	}
 	fetched := time.Since(start)
 	// the base its filesystem is a delta against is checked while the save's
 	// own files are (both are mostly hashing: separate cores)
 	var baseErr error
 	baseDone := make(chan struct{})
-	if hdr, herr := save.ReadManifest(e.saveDir(saveID)); herr == nil {
-		go func() { defer close(baseDone); baseErr = e.checkBase(ctx, hdr, nil) }()
-	} else {
+	hdr, herr := save.ReadManifest(e.saveDir(saveID))
+	switch {
+	case herr != nil:
 		close(baseDone) // verify reports the unreadable manifest
+	case deferChecks:
+		close(baseDone)
+		later.base = hdr.Base != nil
+	default:
+		go func() { defer close(baseDone); baseErr = e.checkBase(ctx, hdr, nil) }()
 	}
 	if m == nil { // already here: verified before every restore
-		m, err = e.verifyNow(e.saveDir(saveID))
+		if fs := hdrFS(hdr, herr); deferChecks && fs != nil {
+			m, err = e.verifyNowExcept(e.saveDir(saveID), fs)
+			if err == nil {
+				later.fs = m.FilesystemFile()
+			}
+		} else {
+			m, err = e.verifyNow(e.saveDir(saveID))
+		}
 	} // else just downloaded, verified as it was put in place: not read again
 	<-baseDone
 	if errors.Is(err, save.ErrCorrupt) && e.remoteOn() && sv.Uploaded {
 		// damaged here, intact in object storage: fetch it again
 		e.log.Error("save failed verification; fetching it again from object storage", "save", saveID, "err", err)
 		if fm, ferr := e.fetch(ctx, saveID); ferr == nil {
-			m, err = fm, nil
-			baseErr = e.checkBase(ctx, m, nil) // the base the verified manifest names
+			m, err, later.fs = fm, nil, nil
+			if deferChecks {
+				later.base = m.Base != nil
+			} else {
+				baseErr = e.checkBase(ctx, m, nil) // the base the verified manifest names
+			}
 		}
 	}
 	if err == nil {
 		err = baseErr
 		if errors.Is(err, errBaseMissing) {
-			return nil, nil, fmt.Errorf("%w: save %s needs its base, which is not here and could not be fetched now (%v); try again later", ErrConflict, saveID, err)
+			return nil, nil, unchecked{}, fmt.Errorf("%w: save %s needs its base, which is not here and could not be fetched now (%v); try again later", ErrConflict, saveID, err)
 		}
 	}
 	if err != nil {
@@ -1731,18 +1782,34 @@ func (e *Engine) verifiedSave(ctx context.Context, saveID string) (*store.Save, 
 			e.log.Error("save failed verification", "save", saveID, "err", err)
 			_ = e.store.SetSaveState(ctx, saveID, store.SaveCorrupt)
 		}
-		return nil, nil, err
+		return nil, nil, unchecked{}, err
 	}
 	// where a restore's time goes, for tuning on real hardware (with "restored")
 	e.log.Info("save ready", "save", saveID, "fetch_ms", fetched.Milliseconds(),
 		"verify_ms", (time.Since(start) - fetched).Milliseconds(), "size", sv.Size)
-	return sv, m, nil
+	return sv, m, later, nil
+}
+
+// baseSHA is the save's base, "" if it has none.
+func baseSHA(m *save.Manifest) string {
+	if m.Base == nil {
+		return ""
+	}
+	return m.Base.SHA256
+}
+
+// hdrFS is the filesystem file a readable manifest names, else nil.
+func hdrFS(m *save.Manifest, err error) *save.File {
+	if err != nil {
+		return nil
+	}
+	return m.FilesystemFile()
 }
 
 // resume restores a workspace to one of its saves: the filesystem, and for a
 // full save its memory and processes. Anything written since the save is lost.
 func (e *Engine) resume(ctx context.Context, saveID string, opts ResumeOptions) (*Workspace, error) {
-	sv, m, err := e.readySave(ctx, saveID)
+	sv, m, later, err := e.readySave(ctx, saveID)
 	if err != nil {
 		return nil, err
 	}
@@ -1771,7 +1838,7 @@ func (e *Engine) resume(ctx context.Context, saveID string, opts ResumeOptions) 
 			if !opts.Adopt {
 				return nil, fmt.Errorf("%w: workspace %s is not known on this server (its save came from another one): resume with adopt if that server is gone, or copy the save", ErrConflict, id)
 			}
-			return e.adopt(ctx, saveID, id, m)
+			return e.adopt(ctx, saveID, id, m, later)
 		}
 		return nil, fmt.Errorf("%w: workspace %s was deleted; copy the save instead", ErrConflict, id)
 	}
@@ -1789,7 +1856,7 @@ func (e *Engine) resume(ctx context.Context, saveID string, opts ResumeOptions) 
 	if err != nil {
 		return nil, err
 	}
-	if err := e.restoreInto(ctx, spec, ws, saveID, m, failpoint.ResumeBeforeSwap); err != nil {
+	if err := e.restoreInto(ctx, spec, ws, saveID, m, later, failpoint.ResumeBeforeSwap); err != nil {
 		if !failpoint.Crashed(err) {
 			_ = e.store.SetWorkspaceState(ctx, id, store.Running)
 		}
@@ -1814,13 +1881,37 @@ func (e *Engine) resume(ctx context.Context, saveID string, opts ResumeOptions) 
 // swaps it in, then starts the workspace (restoring memory for a full save).
 // A crash at any point leaves either the old or the new filesystem in place;
 // recovery finishes the swap or rolls it back.
-func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, saveID string, m *save.Manifest, beforeSwap string) error {
+//
+// What readySave left unchecked (later) is checked here before the swap: the
+// base on another core while extracting, the filesystem file as it is
+// extracted. If either fails, the extracted copy is discarded and the save is
+// checked in full (verifiedSave), which repairs it from object storage or
+// refuses it and marks it corrupt, as before any restore.
+func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, saveID string, m *save.Manifest, later unchecked, beforeSwap string) error {
 	root, next, prev := e.volume(spec.ID, "rootfs", ws), e.volume(spec.ID, "rootfs.next", ws), e.volume(spec.ID, "rootfs.prev", ws)
 	if err := e.needSpace("restoring the save", restoreSize(m)); err != nil {
 		return err
 	}
 	start := time.Now()
-	extracted, err := e.extractSave(saveID, m, next, ws)
+	var baseErr error
+	baseDone := make(chan struct{})
+	if _, serr := os.Stat(e.basePath(baseSHA(m))); later.base && serr != nil {
+		// not here: fetched (and checked) before extraction, which reads it
+		close(baseDone)
+		if baseErr = e.checkBase(ctx, m, nil); baseErr != nil {
+			// the same refusal (or repair) as before any restore
+			_, full, ferr := e.recheckSave(ctx, saveID)
+			if ferr != nil {
+				return ferr
+			}
+			return e.restoreInto(ctx, spec, ws, saveID, full, unchecked{}, beforeSwap)
+		}
+	} else if later.base {
+		go func() { defer close(baseDone); baseErr = e.checkBase(ctx, m, nil) }()
+	} else {
+		close(baseDone)
+	}
+	extracted, err := e.extractSave(saveID, m, next, ws, later.fs)
 	if errors.Is(err, ErrInsufficientStorage) && next.image {
 		// A save of a full disk can need a few more blocks than it had once
 		// extracted into a fresh filesystem, which allocates differently. Give
@@ -1828,7 +1919,17 @@ func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, sa
 		// exactly as full as it was.
 		next.sizeMB += max(64, next.sizeMB/16)
 		e.log.Info("save needs more room than its disk once extracted; growing the disk", "save", saveID, "disk_mb", next.sizeMB)
-		extracted, err = e.extractSave(saveID, m, next, ws)
+		extracted, err = e.extractSave(saveID, m, next, ws, later.fs)
+	}
+	<-baseDone
+	if later != (unchecked{}) && (errors.Is(err, save.ErrCorrupt) || baseErr != nil) {
+		_ = next.remove()
+		e.log.Warn("save failed its check while restoring; checking it in full", "save", saveID, "err", errors.Join(err, baseErr))
+		_, full, ferr := e.recheckSave(ctx, saveID)
+		if ferr != nil {
+			return ferr
+		}
+		return e.restoreInto(ctx, spec, ws, saveID, full, unchecked{}, beforeSwap)
 	}
 	if err != nil {
 		return noSpace(err)
@@ -1877,6 +1978,16 @@ func (e *Engine) restoreInto(ctx context.Context, spec runtime.Spec, ws Spec, sa
 	return err
 }
 
+// recheckSave is verifiedSave for a save that failed a check during a
+// restore, one restore at a time per save: copies extracting the same save
+// at once must not each fetch it again over one another.
+func (e *Engine) recheckSave(ctx context.Context, saveID string) (*store.Save, *save.Manifest, error) {
+	mu, _ := e.recheck.LoadOrStore(saveID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	return e.verifiedSave(ctx, saveID)
+}
+
 // restoreSize is how much a save's filesystem takes to restore, about.
 func restoreSize(m *save.Manifest) int64 {
 	var n int64
@@ -1893,8 +2004,10 @@ func restoreSize(m *save.Manifest) int64 {
 
 // extractSave builds the save's filesystem in v, unmounted when done, and
 // returns when extraction finished. A save with a base is its base, then its
-// delta (the caller verified both). On failure nothing of v is left.
-func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec) (time.Time, error) {
+// delta (the caller verified both, except fs if set: that file is hashed as
+// it is read, and a mismatch is save.ErrCorrupt). On failure nothing of v is
+// left.
+func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec, fs *save.File) (time.Time, error) {
 	if err := v.remove(); err != nil {
 		return time.Time{}, err
 	}
@@ -1922,11 +2035,11 @@ func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec)
 	err := v.prepare()
 	if err == nil && v.lower != "" {
 		extracted = time.Now() // every file from the base is older than this
-		err = e.applyDelta(saveID, v.path)
+		err = e.untarFile(filepath.Join(e.saveDir(saveID), save.DeltaFile), v.path, fs, save.ApplyDelta)
 	} else if err == nil && m.Base != nil {
-		extracted, err = e.extractWithBase(saveID, m, v.path)
+		extracted, err = e.extractWithBase(saveID, m, v.path, fs)
 	} else if err == nil {
-		err = untarFile(filepath.Join(e.saveDir(saveID), save.RootfsFile), v.path, save.UntarDir)
+		err = e.untarFile(filepath.Join(e.saveDir(saveID), save.RootfsFile), v.path, fs, save.UntarDir)
 	}
 	err = diskFull(err, ws)
 	if err == nil {
@@ -1939,32 +2052,28 @@ func (e *Engine) extractSave(saveID string, m *save.Manifest, v volume, ws Spec)
 }
 
 // extractWithBase is the base, then the delta; it returns when the base was
-// in place (see save.ExtractWithBase).
-func (e *Engine) extractWithBase(saveID string, m *save.Manifest, dir string) (time.Time, error) {
+// in place (see save.ExtractWithBase). The delta is checked as it is read if
+// fs is set.
+func (e *Engine) extractWithBase(saveID string, m *save.Manifest, dir string, fs *save.File) (time.Time, error) {
 	base, err := os.Open(e.basePath(m.Base.SHA256))
 	if err != nil {
 		return time.Time{}, err
 	}
 	defer base.Close()
-	delta, err := os.Open(filepath.Join(e.saveDir(saveID), save.DeltaFile))
-	if err != nil {
-		return time.Time{}, err
-	}
-	defer delta.Close()
-	di, err := delta.Stat()
-	if err != nil {
-		return time.Time{}, err
-	}
-	return save.ExtractWithBase(base, m.Base.Size, delta, di.Size(), dir)
+	var extracted time.Time
+	err = e.untarFile(filepath.Join(e.saveDir(saveID), save.DeltaFile), dir, fs, func(delta io.Reader, dir string, deltaMax int64) error {
+		var xerr error
+		extracted, xerr = save.ExtractWithBase(base, m.Base.Size, delta, deltaMax, dir)
+		return xerr
+	})
+	return extracted, err
 }
 
-// applyDelta applies a save's delta to dir, which holds its base.
-func (e *Engine) applyDelta(saveID, dir string) error {
-	return untarFile(filepath.Join(e.saveDir(saveID), save.DeltaFile), dir, save.ApplyDelta)
-}
-
-// untarFile extracts the tar at path into dir, its content bounded by its size.
-func untarFile(path, dir string, extract func(io.Reader, string, int64) error) error {
+// untarFile extracts the tar at path into dir, its content bounded by its
+// size. If check is set, the file is hashed as it is read (on another core)
+// and compared with it: damage is reported as such whatever else extraction
+// made of the damaged bytes.
+func (e *Engine) untarFile(path, dir string, check *save.File, extract func(io.Reader, string, int64) error) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -1974,7 +2083,16 @@ func untarFile(path, dir string, extract func(io.Reader, string, int64) error) e
 	if err != nil {
 		return err
 	}
-	return extract(f, dir, info.Size())
+	if check == nil {
+		return extract(f, dir, info.Size())
+	}
+	c := save.NewCheckingReader(f, *check)
+	err = extract(c, dir, info.Size())
+	if cerr := c.Check(); cerr != nil {
+		return cerr
+	}
+	e.verified.Add(check.Size)
+	return err
 }
 
 // copy makes count new workspaces from one save. Each copy has its own ID and
@@ -1990,7 +2108,7 @@ func (e *Engine) copy(ctx context.Context, saveID string, count int, requestKey 
 	if err := e.checkKeyQuota(ctx); err != nil {
 		return nil, err
 	}
-	sv, m, err := e.readySave(ctx, saveID)
+	sv, m, later, err := e.readySaveFor(ctx, saveID, count)
 	if err != nil {
 		return nil, err
 	}
@@ -2068,7 +2186,7 @@ func (e *Engine) copy(ctx context.Context, saveID string, count int, requestKey 
 			err = os.MkdirAll(e.workspaceDir(sl.w.ID), 0o700)
 		}
 		if err == nil {
-			err = e.restoreInto(ctx, rs, sl.cs, saveID, m, failpoint.CopyBeforeRunning)
+			err = e.restoreInto(ctx, rs, sl.cs, saveID, m, later, failpoint.CopyBeforeRunning)
 		}
 		if err == nil {
 			err = e.store.SetWorkspaceState(ctx, sl.w.ID, store.Running)

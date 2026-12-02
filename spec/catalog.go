@@ -184,6 +184,7 @@ var Catalog = []Scenario{
 					{ID: "G6.1.3", Title: "A missing manifest is caught", Milestone: E2, Needs: []Need{NeedInProcess}},
 					{ID: "G6.1.4", Title: "A save from a newer engine is refused, not misread", Milestone: E2, Needs: []Need{NeedInProcess}},
 					{ID: "G6.1.5", Title: "A filesystem image that points outside the workspace is refused", Milestone: E2, Needs: []Need{NeedInProcess}},
+					{ID: "G6.1.6", Title: "Damage found while a save's filesystem is extracted refuses the restore as if found before", Proves: "Restores check the filesystem file as they extract it (on another core) instead of reading it twice; damage anywhere in it, even in bytes extraction never uses, still refuses resume and copy, leaves the workspace as it was, creates no copies and marks the save corrupt.", Milestone: E3, Needs: []Need{NeedInProcess}},
 				}},
 			{ID: "G6.2", Title: "Save-and-resume loop never loses or corrupts anything", Proves: "The E1 gate: 10,000 cycles with nothing lost (set CAIRN_CYCLES).", Milestone: E1},
 			{ID: "G6.3", Title: "A failure while saving leaves no half-written save", Proves: "A save either exists completely or not at all.", Milestone: E1, Needs: []Need{NeedInProcess}},

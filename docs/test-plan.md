@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 64 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 135 | 3 | 2 |
+| E3 | 136 | 3 | 2 |
 | E4 | 54 | 6 | 1 |
 | E5 | 1 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -251,6 +251,7 @@ Every save either restores exactly or is refused with a clear error. Gate: **E2*
   - ✅ **G6.1.3** A missing manifest is caught · E2 · needs in_process
   - ✅ **G6.1.4** A save from a newer engine is refused, not misread · E2 · needs in_process
   - ✅ **G6.1.5** A filesystem image that points outside the workspace is refused · E2 · needs in_process
+  - ✅ **G6.1.6** Damage found while a save's filesystem is extracted refuses the restore as if found before · E3 · needs in_process
 - ✅ **G6.2** Save-and-resume loop never loses or corrupts anything · E1
 - ✅ **G6.3** A failure while saving leaves no half-written save · E1 · needs in_process
 - 📂 **G6.4** A full disk during a save fails cleanly · E2
