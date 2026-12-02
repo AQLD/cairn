@@ -31,6 +31,8 @@ See it: [move a running agent to another server](examples/move-between-servers/)
 
 How the pieces fit together, on one page: [docs/architecture.md](docs/architecture.md).
 
+What a move, a rewind and copies cost on two small real servers, against starting over (and how to measure it on yours): [docs/benchmarks.md](docs/benchmarks.md).
+
 ## Use cases
 
 - **Your coding agent picks up where it left off.** Files, installed tools and the running app are saved when the agent stops. Tomorrow it continues instead of starting over.
