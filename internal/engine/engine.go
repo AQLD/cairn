@@ -161,21 +161,22 @@ type Engine struct {
 	events    *eventlog.Log // activity log (activity.go)
 	bases     baseState     // bases.go
 
-	mu           sync.Mutex
-	diskErr      error        // why new workspaces get no disk image; nil if they do
-	pressured    atomic.Bool  // the disk pressure guard has frozen workspace filesystems
-	recheck      sync.Map     // save ID -> *sync.Mutex: one full recheck at a time (recheckSave)
-	verified     atomic.Int64 // bytes of saves read to verify them (metrics; restores read a save once)
-	startedAt    time.Time    // when this engine opened
-	needsRepair  sync.Map     // workspace ID -> true: its disk hit write errors the guard saw
-	deleting     sync.Map     // workspace ID -> true: being deleted, so the guard leaves its disk thawed
-	saveTimeMu   sync.Mutex
-	lastSave     time.Time  // the newest save time handed out (saveTime)
-	movedTo      sync.Map   // workspace ID -> the engine that adopted it (owner.go)
-	keyOver      sync.Map   // API key ID -> true: its workspaces used its run-time quota (quota.go)
-	freezeMu     sync.Mutex // a guard freeze and a delete's thaw never interleave
-	stopPressure context.CancelFunc
-	pressureDone chan struct{}
+	mu            sync.Mutex
+	diskErr       error        // why new workspaces get no disk image; nil if they do
+	pressured     atomic.Bool  // the disk pressure guard has frozen workspace filesystems
+	noConditional atomic.Bool  // the object store ignores conditional writes: no leases (probeLeases)
+	recheck       sync.Map     // save ID -> *sync.Mutex: one full recheck at a time (recheckSave)
+	verified      atomic.Int64 // bytes of saves read to verify them (metrics; restores read a save once)
+	startedAt     time.Time    // when this engine opened
+	needsRepair   sync.Map     // workspace ID -> true: its disk hit write errors the guard saw
+	deleting      sync.Map     // workspace ID -> true: being deleted, so the guard leaves its disk thawed
+	saveTimeMu    sync.Mutex
+	lastSave      time.Time  // the newest save time handed out (saveTime)
+	movedTo       sync.Map   // workspace ID -> the engine that adopted it (owner.go)
+	keyOver       sync.Map   // API key ID -> true: its workspaces used its run-time quota (quota.go)
+	freezeMu      sync.Mutex // a guard freeze and a delete's thaw never interleave
+	stopPressure  context.CancelFunc
+	pressureDone  chan struct{}
 	// overlayErr is why filesystems built on a base are copies rather than
 	// overlays on its shared root; nil if they are overlays.
 	overlayErr error
@@ -431,11 +432,14 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 		}
 		e.uploadKick, e.stopUploads, e.uploaderDone = make(chan struct{}, 1), cancel, make(chan struct{})
 		go e.uploader(uctx, err != nil)
+		pctx, pcancel := context.WithTimeout(ctx, importWait)
+		probed := e.probeLeases(pctx)
+		pcancel()
 		if e.leases() != nil {
 			octx, ocancel := context.WithCancel(context.Background())
 			e.stopOwners, e.ownerDone = ocancel, make(chan struct{})
-			go e.ownerLoop(octx)
-		} else {
+			go e.ownerLoop(octx, probed)
+		} else if !e.noConditional.Load() {
 			e.log.Warn("object storage cannot write conditionally: no owner records, so nothing stops two servers adopting one workspace", "store", cfg.Objects.String())
 		}
 	}

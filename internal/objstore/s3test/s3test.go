@@ -27,6 +27,15 @@ type Server struct {
 
 	fail     func(r *http.Request) bool
 	requests int
+	ignoreIf bool // accept If-None-Match and If-Match and ignore them
+}
+
+// IgnoreConditions makes the server accept conditional headers and ignore
+// them, as some S3-compatible stores do.
+func (s *Server) IgnoreConditions(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ignoreIf = on
 }
 
 // SetFail sets a function asked before each request; true drops the
@@ -169,8 +178,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, exists := s.objects[full]
-		if r.Header.Get("If-None-Match") == "*" && exists ||
-			r.Header.Get("If-Match") != "" && (!exists || r.Header.Get("If-Match") != s.etag(full)) {
+		if !s.ignoreIf && r.Header.Get("If-None-Match") == "*" && exists ||
+			!s.ignoreIf && r.Header.Get("If-Match") != "" && (!exists || r.Header.Get("If-Match") != s.etag(full)) {
 			http.Error(w, "<Error><Code>PreconditionFailed</Code></Error>", http.StatusPreconditionFailed)
 			return
 		}

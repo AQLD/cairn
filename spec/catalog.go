@@ -283,6 +283,7 @@ var Catalog = []Scenario{
 					{ID: "G7.8.3", Title: "Of two servers adopting at once, exactly one gets the workspace", Proves: "The claim is a conditional write: the other's adopt is refused and creates nothing.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G7.8.4", Title: "A server that lost its lease stops the workspace and refuses commands for it", Proves: "Back from a partition, the old server learns on renewal that another engine owns the workspace and fences itself: the workspace shows as moved, naming its new engine, and can only be deleted there.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G7.8.5", Title: "A fenced server never uploads the workspace's saves again", Proves: "Saves it made after another engine took the workspace never reach the bucket, so the new owner never sees them; the saves it made while it owned the workspace stay as they were.", Milestone: E3, Needs: []Need{NeedInProcess}},
+					{ID: "G7.8.6", Title: "A store that ignores conditional writes is found out, not trusted for leases", Proves: "Some S3-compatible stores accept If-None-Match and If-Match and overwrite anyway (Garage v1 and v2). The engine probes the store when it starts and, on such a store, writes no owner records (they would protect nothing) and says so, as for a store without conditional writes; the probe leaves nothing in the bucket.", Milestone: E5, Needs: []Need{NeedInProcess}},
 				}},
 		},
 	},
