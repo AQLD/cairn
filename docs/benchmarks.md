@@ -24,17 +24,27 @@ were gone. Then:
 
 ## Results
 
-Two Celeron mini PCs (details below), median of four runs (range in brackets):
+Two Celeron mini PCs (details below). Medians, range in brackets; two
+series of runs on the same day:
 
-| | Cairn | Starting over | Cairn's share |
+| | Morning: 4 runs | Evening: 6 runs, after faster saves (#119) | Starting over |
 | --- | --- | --- | --- |
-| **Move** to another server after losing the first | **8.0 s** (7.1–9.3) | 34.8 s (34.7–35.8) | 23% |
-| **Rewind** after a destructive command | **5.7 s** (5.6–5.8) | 34.8 s | 16% |
-| **3 copies** of the running workspace | **12.2 s** (12.0–13.8) | 50.6 s (42.7–53.2), three in parallel | 24% |
+| **Full save** of the running workspace | 7.2 s (6.5–7.8) | **4.0 s** (3.8–4.5) | – |
+| **Move** to another server after losing the first | **8.0 s** (7.1–9.3) | 10.1 s (6.9–12.3) | 34.8 s / 34.0 s |
+| **Rewind** after a destructive command | **5.7 s** (5.6–5.8) | 7.3 s (5.7–9.6) | same as above |
+| **3 copies** of the running workspace | **12.2 s** (12.0–13.8) | 12.9 s (12.1–14.3) | 50.6 s / 44.2 s, three in parallel |
 
-Along the way: the full save took 7.2 s (6.5–7.8) and reached the bucket
-5.5 s later (5.2–5.5) while the workspace kept running; creating the
-workspace took 0.7 s and the agent's setup 35.3 s.
+The save reached the bucket 5.5 s after it was taken (5.2–5.5) while the
+workspace kept running; creating the workspace took 0.7 s and the agent's
+setup 34–35 s.
+
+The restore code is the same in both series (#119 changed only how saves
+are written). The evening's slower moves and rewinds come from the disk: a
+restore ends by flushing the workspace's new filesystem image to the SATA
+SSD, and that step alone took from 0.8 s to 7.7 s per restore across the
+evening's runs, while the CPU-bound steps stayed within 0.1 s of the
+morning's. Restores on these servers are bound by that SSD's small-write
+speed (about 60 MB/s at 4 KiB); see the caveats below.
 
 In each case the agent gets back the exact state it left, including the web
 app still running with its data in memory; starting over gets it a fresh
@@ -53,8 +63,8 @@ install and has to start the app again.
 
 ## Method and caveats
 
-- Four runs, one after another, on otherwise idle servers; the table shows
-  the median and the range. Each run deletes every workspace it made and puts
+- Runs one after another on otherwise idle servers; the table shows the
+  median and the range of each series. Each run deletes every workspace it made and puts
   server A's data folder back.
 - **Single runs vary a lot on this hardware.** A restore ends by writing the
   workspace's files to disk and flushing them; alone that takes about 0.75 s
