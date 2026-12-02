@@ -11,7 +11,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E2 | 38 | 1 | 1 |
 | E3 | 138 | 2 | 2 |
 | E4 | 55 | 6 | 1 |
-| E5 | 1 | 2 | 0 |
+| E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
 Legend: ✅ implemented · ⏳ pending · 📏 benchmark · needs = what the environment must provide (skipped without it)
@@ -330,6 +330,7 @@ However the engine stops, it comes back knowing every workspace and save, and ne
   - ✅ **G7.8.3** Of two servers adopting at once, exactly one gets the workspace · E3 · needs in_process
   - ✅ **G7.8.4** A server that lost its lease stops the workspace and refuses commands for it · E3 · needs in_process
   - ✅ **G7.8.5** A fenced server never uploads the workspace's saves again · E3 · needs in_process
+  - ✅ **G7.8.6** A store that ignores conditional writes is found out, not trusted for leases · E5 · needs in_process
 
 ## G8 One workspace cannot hurt another or the host
 

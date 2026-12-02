@@ -48,13 +48,34 @@ func (o ownerRecord) expires() time.Time {
 
 func ownerKey(ws string) string { return "workspaces/" + ws + "/owner.json" }
 
-// leases returns the store owner records live in, or nil when there are none.
+// leases returns the store owner records live in, or nil when there are none:
+// no object storage, or one that does not really write conditionally (found
+// out by probeLeases), where owner records would protect nothing.
 func (e *Engine) leases() objstore.Conditional {
-	if !e.remoteOn() {
+	if !e.remoteOn() || e.noConditional.Load() {
 		return nil
 	}
 	c, _ := e.cfg.Objects.(objstore.Conditional)
 	return c
+}
+
+// probeLeases finds out whether the store enforces conditional writes, and
+// stops leases if it does not. It reports whether it got an answer (a store
+// that cannot be reached now is asked again later).
+func (e *Engine) probeLeases(ctx context.Context) bool {
+	c := e.leases()
+	if c == nil {
+		return true
+	}
+	ok, err := objstore.Enforces(ctx, c, fmt.Sprintf("cairn-probe/%s-%d", e.engineID, time.Now().UnixNano()))
+	if err != nil {
+		return false
+	}
+	if !ok {
+		e.noConditional.Store(true)
+		e.log.Warn("object storage accepts conditional writes but does not enforce them: no owner records, so nothing stops two servers adopting one workspace", "store", e.cfg.Objects.String())
+	}
+	return true
 }
 
 // loadEngineID reads this engine's ID, making one on first start.
@@ -250,11 +271,17 @@ func (e *Engine) releaseOwner(ws string) {
 }
 
 // ownerLoop renews owner records every third of a lease until ctx ends.
-func (e *Engine) ownerLoop(ctx context.Context) {
+func (e *Engine) ownerLoop(ctx context.Context, probed bool) {
 	defer close(e.ownerDone)
 	tick := time.NewTicker(e.cfg.LeaseTTL / 3)
 	defer tick.Stop()
 	for {
+		if !probed {
+			probed = e.probeLeases(ctx)
+		}
+		if e.leases() == nil {
+			return // the store turned out not to enforce conditional writes
+		}
 		e.renewOwners(ctx)
 		select {
 		case <-ctx.Done():

@@ -51,6 +51,31 @@ type Conditional interface {
 	PutIf(ctx context.Context, key string, data []byte, ifMatch string) (version string, err error)
 }
 
+// Enforces says whether c really writes conditionally: some stores accept
+// If-None-Match and If-Match and ignore them (Garage v1 and v2 overwrite an
+// object despite If-None-Match: *). It creates key only-if-absent twice: the
+// second must be refused. err is a failure to find out (the store
+// unreachable), not an answer. The probe object is removed.
+func Enforces(ctx context.Context, c Conditional, key string) (bool, error) {
+	if _, err := c.PutIf(ctx, key, []byte("1"), ""); err != nil {
+		return false, err
+	}
+	if d, ok := c.(interface {
+		Delete(context.Context, string) error
+	}); ok {
+		defer func() { _ = d.Delete(context.WithoutCancel(ctx), key) }()
+	}
+	_, err := c.PutIf(ctx, key, []byte("2"), "")
+	switch {
+	case errors.Is(err, ErrPrecondition):
+		return true, nil
+	case err == nil:
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
 // ErrPrecondition is PutIf finding the object not as expected.
 var ErrPrecondition = errors.New("object changed")
 

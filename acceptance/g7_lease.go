@@ -128,6 +128,25 @@ func loseServer(e *Env) {
 }
 
 func init() {
+	register("G7.8.6", func(e *Env) {
+		srv := s3test.New()
+		e.T.Cleanup(srv.Close)
+		srv.IgnoreConditions(true)
+		e.RestartWith(func(c *engine.Config) { c.Objects = bucketAt(srv); c.LeaseTTL = testLease })
+		ws := e.Workspace("unguarded")
+		e.Write(ws.ID, "work.txt", "made here")
+		e.Save(ws.ID)
+		time.Sleep(2 * testLease) // owner records are renewed every third of a lease
+		if _, ok := srv.Object("saves/cluster/workspaces/" + ws.ID + "/owner.json"); ok {
+			e.T.Fatal("an owner record was written to a store that ignores conditional writes: it would protect nothing")
+		}
+		for _, k := range srv.Keys() {
+			if strings.Contains(k, "cairn-probe/") {
+				e.T.Fatalf("the probe left %s in the bucket", k)
+			}
+		}
+	})
+
 	register("G7.8.1", func(e *Env) {
 		srv, ws, sv := leasedWorkspace(e)
 		first, _ := ownerRecord(e, srv, ws.ID)
