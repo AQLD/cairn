@@ -41,10 +41,9 @@ func init() {
 			unmountAll(mnt)
 			_ = exec.Command("umount", "-l", mnt).Run()
 		})
-		e.stop()
 		orig := e.DataDir // runsc keeps its state here still
 		e.T.Cleanup(func() { unmountAll(orig) })
-		e.DataDir = mnt
+		e.moveData(mnt)
 		e.configure = func(c *engine.Config) { c.MinFreeBytes = 64 << 20; c.DiskReserve = 256 << 20 }
 		e.start()
 		defer func() { e.configure = nil }()
@@ -121,10 +120,9 @@ func init() {
 			unmountAll(mnt)
 			_ = exec.Command("umount", "-l", mnt).Run()
 		})
-		e.stop()
-		orig := e.DataDir
+		orig := e.DataDir // runsc keeps its state here still
 		e.T.Cleanup(func() { unmountAll(orig) })
-		e.DataDir = mnt
+		e.moveData(mnt)
 		const reserve = 300 << 20
 		e.configure = func(c *engine.Config) { c.MinFreeBytes = 64 << 20; c.DiskReserve = reserve }
 		e.start()
@@ -202,10 +200,9 @@ func pressuredPair(e *Env) (mnt string, kept, gone *client.Workspace) {
 		unmountAll(mnt)
 		_ = exec.Command("umount", "-l", mnt).Run()
 	})
-	e.stop()
-	orig := e.DataDir
+	orig := e.DataDir // runsc keeps its state here still
 	e.T.Cleanup(func() { unmountAll(orig) })
-	e.DataDir = mnt
+	e.moveData(mnt)
 	const reserve = 300 << 20
 	e.configure = func(c *engine.Config) { c.MinFreeBytes = 64 << 20; c.DiskReserve = reserve }
 	e.start()

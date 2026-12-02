@@ -55,7 +55,7 @@ jobs:
       - name: Acceptance suite on gVisor
         shell: bash
         run: |
-          sudo env "PATH=$PATH" \
+          sudo env "PATH=$PATH" CAIRN_TEST_LEAKS=fail \
             CAIRN_PREVIOUS_CAIRND="$RUNNER_TEMP/previous-bin/cairnd" CAIRN_PREVIOUS_INIT="$RUNNER_TEMP/previous-bin/cairn-init" \
             devenv/accept-runsc.sh "$PWD" -v -timeout 35m -run TestEndGoals 2>&1 | tee accept.log
       - name: Summary
