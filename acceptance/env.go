@@ -244,6 +244,17 @@ func (e *Env) start() {
 	}
 }
 
+// moveData stops the engine and every sandbox it runs, then points the
+// scenario at dir (e.start opens an engine there). A scenario that switched
+// folders without stopping the sandboxes first would leave them running.
+func (e *Env) moveData(dir string) {
+	if e.Engine != nil {
+		_ = e.Engine.StopAll(e.Ctx)
+	}
+	e.stop()
+	e.DataDir = dir
+}
+
 func (e *Env) stop() {
 	if e.srv != nil {
 		e.api.StopStreams() // Close waits for every request, followed logs included

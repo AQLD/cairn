@@ -83,8 +83,7 @@ func fsyncOnFullVolume(e *Env, tmplTar string, share bool) (bool, string) {
 		unmountAll(mnt)
 		_ = exec.Command("umount", "-l", mnt).Run()
 	})
-	e.stop()
-	e.DataDir = mnt
+	e.moveData(mnt) // the last call's workspace and its sandbox stop first
 	// the guard off: this is about what a failed write reports, and a 1.5 GB
 	// volume is always under the default reserve
 	e.configure = func(c *engine.Config) { c.MinFreeBytes = 64 << 20; c.SharedTemplates = share; c.DiskReserve = -1 }
