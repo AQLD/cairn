@@ -337,6 +337,7 @@ var Catalog = []Scenario{
 					{ID: "G9.10.5", Title: "A template's warm-up has already run in a workspace from the pool", Proves: "With a warm-up command set on a template, a workspace claimed from the warm pool has the warm-up's server already running (started before the create, answering at once) along with the template's files.", Milestone: E3, Needs: []Need{NeedFullSave, NeedInProcess}},
 					{ID: "G9.10.6", Title: "Workspaces warmed from one save are each their own", Proves: "Two workspaces from a warmed pool have their own hostname, files and history; what one changes, the other does not see.", Milestone: E3, Needs: []Need{NeedFullSave, NeedInProcess}},
 					{ID: "G9.10.7", Title: "Changing a template or its warm-up rebuilds what the pool hands out", Proves: "After the warm-up command changes, and after the template is replaced, new workspaces from the pool reflect the change and none from before it is handed out.", Milestone: E3, Needs: []Need{NeedFullSave, NeedInProcess}},
+					{ID: "G9.10.8", Title: "Stopping the engine stops its warm workspaces' sandboxes", Proves: "Warm workspaces belong to no one, so nothing restarts them: when the engine stops (or drains the host), their sandboxes stop with it instead of holding memory until the next start, or for good if there is none.", Milestone: E3, Needs: []Need{NeedInProcess, NeedIsolation}},
 				}},
 		},
 	},

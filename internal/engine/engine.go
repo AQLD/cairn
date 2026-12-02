@@ -438,10 +438,18 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 	return e, nil
 }
 
-// Close closes the state store. Sandboxes keep running: they belong to the
-// workspaces, not to this process, and the next Open picks them up again.
+// Close closes the state store. Workspaces' sandboxes keep running: they
+// belong to the workspaces, not to this process, and the next Open picks them
+// up again. Warm workspaces' sandboxes are stopped: they are no one's.
 func (e *Engine) Close() error {
 	e.stopWarm()
+	// warm sandboxes are no one's: they stop with the engine (bounded, so a
+	// stuck sandbox never holds up a shutdown)
+	wctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := e.stopWarmSandboxes(wctx); err != nil {
+		e.log.Warn("could not stop every warm workspace's sandbox", "err", err)
+	}
+	cancel()
 	if e.stopPressure != nil {
 		e.stopPressure()
 		<-e.pressureDone
@@ -472,14 +480,15 @@ func (e *Engine) Close() error {
 	return e.store.Close()
 }
 
-// StopAll stops every workspace's sandbox, for a host being drained or a test
-// cleaning up. Workspaces stay recorded as running; the next Open starts them.
+// StopAll stops every workspace's sandbox, warm ones included, for a host
+// being drained or a test cleaning up. Workspaces stay recorded as running;
+// the next Open starts them.
 func (e *Engine) StopAll(ctx context.Context) error {
 	ws, err := e.store.ListWorkspaces(ctx)
 	if err != nil {
 		return err
 	}
-	var first error
+	first := e.stopWarmSandboxes(ctx)
 	for i := range ws {
 		spec, err := e.runtimeSpec(&ws[i])
 		if err == nil {

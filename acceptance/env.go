@@ -48,6 +48,7 @@ type Env struct {
 	Clock      *Clock      // the engine's clock; Advance it to test retention
 	Logs       *SyncBuffer // the API's structured log (JSON lines)
 	DataDir    string
+	firstDir   string // the scenario's first data folder: its runtime's state, so every sandbox it starts, lives in it
 	token      string
 	rt         runtime.Runtime
 	srv        *httptest.Server
@@ -84,7 +85,7 @@ func newEnv(t testing.TB, token string) *Env {
 	}
 
 	dataDir := t.TempDir()
-	e := &Env{T: t, Ctx: ctx, DataDir: dataDir, Failpoints: failpoint.New(), Clock: &Clock{}, Logs: &SyncBuffer{}, token: token, rt: testRuntime(t, dataDir)}
+	e := &Env{T: t, Ctx: ctx, DataDir: dataDir, firstDir: dataDir, Failpoints: failpoint.New(), Clock: &Clock{}, Logs: &SyncBuffer{}, token: token, rt: testRuntime(t, dataDir)}
 	e.start()
 	t.Cleanup(e.shutdown)
 	return e
@@ -92,12 +93,27 @@ func newEnv(t testing.TB, token string) *Env {
 
 // shutdown ends the scenario: sandboxes are stopped (they outlive the engine
 // by design) and what the engine mounted is released, so the folder can go.
+// A sandbox still running after that (one the scenario's engines lost track
+// of) is killed and reported: left alone it would run until the host reboots
+// and slow every later test. CAIRN_TEST_LEAKS=fail fails the scenario for it.
 func (e *Env) shutdown() {
 	if e.Engine != nil {
 		_ = e.Engine.StopAll(context.Background())
 	}
 	e.stop()
 	unmountAll(e.DataDir)
+	if left := leakedSandboxes(e.firstDir); len(left) > 0 {
+		unmountAll(e.firstDir)
+		var b strings.Builder
+		for pid, cmd := range left {
+			fmt.Fprintf(&b, "\n  %d %.200s", pid, cmd)
+		}
+		if os.Getenv("CAIRN_TEST_LEAKS") == "fail" {
+			e.T.Errorf("LEAKED %d sandbox processes (killed):%s", len(left), b.String())
+		} else {
+			e.T.Logf("LEAKED %d sandbox processes (killed):%s", len(left), b.String())
+		}
+	}
 }
 
 // unmountAll unmounts everything mounted inside an engine's data folder
