@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"sort"
@@ -238,5 +239,160 @@ func TestExtractWithBaseTrustsOnlyTheBase(t *testing.T) {
 	must(t, err)
 	if string(data) != "BBBB" {
 		t.Fatalf("same.txt after a save of the restore: %q, want BBBB (the next save trusted a file the delta wrote)", data)
+	}
+}
+
+// Deltas are applied with the small-file writers running in the background
+// and only drained where a removal or a repeated path needs it. Randomized
+// workspaces (edits of base files next to new ones, new folders full of
+// files, removed folders, files and folders swapping types) must restore
+// exactly, run after run.
+func TestApplyDeltaManySmallFiles(t *testing.T) {
+	old := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	for seed := range int64(12) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			rnd := rand.New(rand.NewPCG(uint64(seed), 7))
+			tmpl := t.TempDir()
+			for d := range 12 {
+				for f := range 25 {
+					write(t, filepath.Join(tmpl, fmt.Sprintf("pkg%d/sub%d/f%d.py", d, f%3, f)), strings.Repeat("b", rnd.IntN(5000)), 0o644)
+				}
+			}
+			_ = filepath.WalkDir(tmpl, func(p string, d fs.DirEntry, err error) error {
+				_ = os.Chtimes(p, old, old)
+				return nil
+			})
+			var baseTar bytes.Buffer
+			must(t, TarDir(tmpl, &baseTar))
+			idx, err := BuildIndex(bytes.NewReader(baseTar.Bytes()))
+			must(t, err)
+			ws := t.TempDir()
+			must(t, UntarDir(bytes.NewReader(baseTar.Bytes()), ws, int64(baseTar.Len())))
+
+			for d := range 12 {
+				pkg := filepath.Join(ws, fmt.Sprintf("pkg%d", d))
+				switch rnd.IntN(5) {
+				case 0: // edit some files in place, add some next to them
+					for f := range 25 {
+						p := filepath.Join(pkg, fmt.Sprintf("sub%d/f%d.py", f%3, f))
+						if rnd.IntN(2) == 0 {
+							write(t, p, strings.Repeat("e", rnd.IntN(5000)), 0o644)
+						}
+						write(t, filepath.Join(pkg, fmt.Sprintf("sub%d/new%d.py", f%3, f)), "new", 0o600)
+					}
+				case 1: // removed, then made again with other files
+					must(t, os.RemoveAll(pkg))
+					for f := range 30 {
+						write(t, filepath.Join(pkg, fmt.Sprintf("re%d/g%d.txt", f%4, f)), strings.Repeat("r", rnd.IntN(3000)), 0o644)
+					}
+				case 2: // a folder becomes a file, a file becomes a folder
+					must(t, os.RemoveAll(filepath.Join(pkg, "sub0")))
+					write(t, filepath.Join(pkg, "sub0"), "was a folder", 0o644)
+					must(t, os.Remove(filepath.Join(pkg, "sub1/f1.py")))
+					write(t, filepath.Join(pkg, "sub1/f1.py/inside.txt"), "was a file", 0o644)
+				case 3: // removed for good
+					must(t, os.RemoveAll(pkg))
+				}
+			}
+			for n := range 200 { // a brand-new package tree, as pip writes one
+				write(t, filepath.Join(ws, fmt.Sprintf("site/newpkg/m%d/x%d.py", n%17, n)), strings.Repeat("n", rnd.IntN(4000)), 0o644)
+			}
+			want := treeListing(t, ws)
+
+			var delta bytes.Buffer
+			_, err = WriteDelta(ws, idx, time.Time{}, false, &delta)
+			must(t, err)
+			got := t.TempDir()
+			must(t, UntarDir(bytes.NewReader(baseTar.Bytes()), got, int64(baseTar.Len())))
+			must(t, ApplyDelta(bytes.NewReader(delta.Bytes()), got, int64(delta.Len())))
+			if g := treeListing(t, got); g != want {
+				t.Fatalf("restored tree differs\n--- want\n%s\n--- got\n%s", want, g)
+			}
+		})
+	}
+}
+
+// A delta may remove or replace a path after writing files under it (WriteDelta
+// never does; another writer, or a future one, may): the files queued for the
+// background writers must be on disk first, or they would land in a folder
+// that is gone, or replace what replaced them.
+func TestApplyDeltaRemovalAfterQueuedFiles(t *testing.T) {
+	for range 10 {
+		base := t.TempDir()
+		var delta bytes.Buffer
+		tw := tar.NewWriter(&delta)
+		put := func(h *tar.Header, content string) {
+			h.Size = int64(len(content))
+			must(t, tw.WriteHeader(h))
+			_, err := tw.Write([]byte(content))
+			must(t, err)
+		}
+		for i := range 20 {
+			put(&tar.Header{Name: fmt.Sprintf("gone/f%d", i), Typeflag: tar.TypeReg, Mode: 0o644}, "x")
+		}
+		for i := range 40 { // big enough that the writers are still busy with them
+			put(&tar.Header{Name: fmt.Sprintf("swap/f%d", i), Typeflag: tar.TypeReg, Mode: 0o644}, strings.Repeat("x", 900<<10))
+		}
+		put(&tar.Header{Name: "gone", Typeflag: tar.TypeReg, Mode: 0o644, PAXRecords: map[string]string{whiteoutKey: "1"}}, "")
+		put(&tar.Header{Name: "swap", Typeflag: tar.TypeReg, Mode: 0o644}, "now a file")
+		put(&tar.Header{Name: "twice", Typeflag: tar.TypeReg, Mode: 0o644}, "first")
+		put(&tar.Header{Name: "twice", Typeflag: tar.TypeReg, Mode: 0o644}, "second")
+		must(t, tw.Close())
+		if err := ApplyDelta(bytes.NewReader(delta.Bytes()), base, int64(delta.Len())); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(base, "gone")); err == nil {
+			t.Fatal("a removed folder is back: files queued under it were written after the removal")
+		}
+		for name, want := range map[string]string{"swap": "now a file", "twice": "second"} {
+			data, err := os.ReadFile(filepath.Join(base, name))
+			if err != nil || string(data) != want {
+				t.Fatalf("%s = %q, %v; want %q", name, data, err, want)
+			}
+		}
+	}
+}
+
+// A delta of thousands of small files on top of a base, as a package install
+// writes: the shape that used to be written one file at a time.
+func BenchmarkApplyDeltaSmallFiles(b *testing.B) {
+	tmpl := b.TempDir()
+	for i := range 500 {
+		p := filepath.Join(tmpl, fmt.Sprintf("usr/lib/m%d/f%d", i%20, i))
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, bytes.Repeat([]byte("b"), 2000), 0o644)
+	}
+	var baseTar bytes.Buffer
+	if err := TarDir(tmpl, &baseTar); err != nil {
+		b.Fatal(err)
+	}
+	idx, err := BuildIndex(bytes.NewReader(baseTar.Bytes()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	ws := b.TempDir()
+	if err := UntarDir(bytes.NewReader(baseTar.Bytes()), ws, int64(baseTar.Len())); err != nil {
+		b.Fatal(err)
+	}
+	for i := range 3000 {
+		p := filepath.Join(ws, fmt.Sprintf("site/pkg%d/mod%d/x%d.py", i%40, i%7, i))
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, bytes.Repeat([]byte("n"), 3000), 0o644)
+	}
+	var delta bytes.Buffer
+	if _, err := WriteDelta(ws, idx, time.Time{}, false, &delta); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for range b.N {
+		b.StopTimer()
+		dir := b.TempDir()
+		if err := UntarDir(bytes.NewReader(baseTar.Bytes()), dir, int64(baseTar.Len())); err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		if err := ApplyDelta(bytes.NewReader(delta.Bytes()), dir, int64(delta.Len())); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

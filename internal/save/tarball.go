@@ -159,6 +159,12 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 	// folders known to exist, so a file's parents are not walked and made
 	// again for every file (os.Root resolves each path a folder at a time)
 	made := map[string]bool{}
+	// With overlay: folders this stream created (not the base's), so nothing
+	// under them can be in the base and need replacing; and files handed to
+	// the writers since they last drained. Draining before every entry would
+	// write a delta's thousands of small files one at a time.
+	fresh := map[string]bool{}
+	queued := map[string]bool{}
 	asRoot := os.Geteuid() == 0
 	// meta applies what a create call cannot: special bits (setuid, setgid,
 	// sticky), the exact mode regardless of umask, and ownership when we can.
@@ -176,6 +182,10 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 	}
 	writers := newFileWriters(root, asRoot)
 	defer writers.close()
+	drain := func() error {
+		clear(queued)
+		return writers.drain()
+	}
 	buf := make([]byte, 256<<10) // for files written inline, reused
 	tr := tar.NewReader(r)
 	for {
@@ -205,23 +215,37 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 		}
 		mode := hdr.FileInfo().Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
 		if overlay {
-			// removals below must not race files still being written
-			if err := writers.drain(); err != nil {
-				return err
-			}
 			if hdr.PAXRecords[whiteoutKey] != "" {
+				// a removal must not race files still being written
+				if err := drain(); err != nil {
+					return err
+				}
 				if err := root.RemoveAll(name); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 					return err
 				}
 				clear(made) // it may have held folders noted as made
+				clear(fresh)
 				continue
 			}
-			// replace what the base has here, unless both are folders
-			if fi, err := root.Lstat(name); err == nil && !(fi.IsDir() && hdr.Typeflag == tar.TypeDir) {
-				if err := root.RemoveAll(name); err != nil {
+			if queued[name] {
+				// the same path again: what is there must be on disk to be judged
+				if err := drain(); err != nil {
 					return err
 				}
-				clear(made)
+			}
+			// replace what the base has here, unless both are folders; nothing
+			// under a folder this stream made is the base's
+			if !fresh[path.Dir(name)] {
+				if fi, err := root.Lstat(name); err == nil && !(fi.IsDir() && hdr.Typeflag == tar.TypeDir) {
+					if err := drain(); err != nil {
+						return err
+					}
+					if err := root.RemoveAll(name); err != nil {
+						return err
+					}
+					clear(made)
+					clear(fresh)
+				}
 			}
 		}
 		if dirName := path.Dir(name); dirName != "." && !made[dirName] {
@@ -232,7 +256,11 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := root.Mkdir(name, 0o700); errors.Is(err, fs.ErrExist) {
+			err := root.Mkdir(name, 0o700)
+			if err == nil {
+				fresh[name] = true
+			}
+			if errors.Is(err, fs.ErrExist) {
 				// already there: fine if it is a folder (a repeated entry); a
 				// file of that name (an earlier entry, maybe still being written
 				// by a writer) means the image is not a filesystem, as CheckTar says
@@ -262,6 +290,7 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 				if err := writers.add(j); err != nil {
 					return err
 				}
+				queued[name] = true
 				continue
 			}
 			f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -304,7 +333,7 @@ func extract(r io.Reader, dir string, maxBytes int64, overlay bool) error {
 			if target == "." || path.IsAbs(target) || target == ".." || strings.HasPrefix(target, "../") {
 				return fmt.Errorf("%w: unsafe link target %q in filesystem image", ErrCorrupt, hdr.Linkname)
 			}
-			if err := writers.drain(); err != nil { // its target is on disk
+			if err := drain(); err != nil { // its target is on disk
 				return err
 			}
 			if err := root.Link(target, name); err != nil {
