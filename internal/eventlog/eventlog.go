@@ -299,6 +299,11 @@ type Query struct {
 	Tail bool
 	// Key, if set, keeps only what this key did (see Event.Key).
 	Key string
+	// Since and Until, if set, keep events at or after Since and before Until.
+	Since, Until time.Time
+	// Workspace, for an audit across every workspace, keeps one workspace's
+	// events (List's own workspace argument does this for the others).
+	Workspace string
 }
 
 const maxLimit = 1000
@@ -315,9 +320,20 @@ func (l *Log) List(ctx context.Context, workspace string, q Query) ([]Event, err
 	q.Limit = min(q.Limit, maxLimit)
 	where := `id > ?`
 	args := []any{q.After}
+	if workspace == AllWorkspaces && q.Workspace != "" {
+		workspace = q.Workspace
+	}
 	if workspace != AllWorkspaces {
 		where += ` AND workspace = ?`
 		args = append(args, workspace)
+	}
+	if !q.Since.IsZero() {
+		where += ` AND time >= ?`
+		args = append(args, q.Since.UnixNano())
+	}
+	if !q.Until.IsZero() {
+		where += ` AND time < ?`
+		args = append(args, q.Until.UnixNano())
 	}
 	if q.Key != "" {
 		where += ` AND key = ?`
