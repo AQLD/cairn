@@ -20,6 +20,7 @@ How the order is chosen:
 | 2 | Portable CPU profile for saves |
 
 **Gate:** G1.7 (golden workloads resume correctly on a second server) and G9.6 (measured full save and resume times become the targets).
+**Status:** all 4 scenarios implemented and passing on `runsc`.
 **If it fails:** fall back to saving files only and restarting programs, and rethink before E1.
 
 ## E1: One server, done right
@@ -36,7 +37,7 @@ How the order is chosen:
 | 8 | Quick save of files while running | done |
 | 9 | Save manifest: runtime version, CPU profile, sizes, checksums | done (format v1) |
 | 10 | Minimal REST API and command-line tool | done |
-| 11 | Network off by default, switched on per workspace | needs `runsc` |
+| 11 | Network off by default, switched on per workspace | done (`runsc`) |
 
 **Gate:** every E1 scenario, including G6.2 at `CAIRN_CYCLES=10000` (10,000 save-and-resume cycles, nothing lost) and the kill tests G7.1–G7.6 (clean recovery whenever the engine dies mid-operation).
 
@@ -53,6 +54,7 @@ How the order is chosen:
 | 16 | Soft delete and retention for saves |
 
 **Gate:** G2 (twenty copies side by side, each isolated), G6 (every corruption caught, saves restore on another CPU type and after an upgrade), G7.5.
+**Status:** built. 38 of 39 scenarios implemented; G6.6 (restore on another CPU type) needs two machines with different CPUs.
 
 ## E3: Agents live in it
 
@@ -66,6 +68,7 @@ How the order is chosen:
 | 20 | Auto-pause idle workspaces |
 
 **Gate:** G1 (including G1.9: a real coding agent works in workspaces daily for two weeks), G4, G5.5 (a fresh server runs its first workspace within five minutes).
+**Status:** built (MCP server, Python SDK, templates, idle pause). 138 of 140 scenarios implemented; G1.9 (two weeks with a real agent) and G5.5 (a fresh server in five minutes) are open.
 
 ## E4: Bulletproof
 
@@ -79,6 +82,7 @@ How the order is chosen:
 | 24 | Density and CPU-sharing benchmarks |
 
 **Gate:** G3 and G8 (limit and escape tests), G10.5 (72-hour soak with no leaks), G9.7 (density measured against seven workspaces per 8 vCPU / 32 GiB server). Passing E4 opens the first public release.
+**Status:** built, and more: per-caller API keys, an audit log, secrets injected by an outbound proxy, TLS, signed releases. 62 of 63 scenarios implemented; G10.5 (the 72-hour soak) is open.
 
 ## E5: Many servers
 
@@ -90,7 +94,8 @@ How the order is chosen:
 | 26 | Automatic recovery from a lost server |
 
 **Gate:** G7.7 and G7.8 (a lost server never leaves a workspace running twice, and every workspace on it resumes elsewhere from its last save).
+**Status:** started. Leases in object storage keep a workspace on one server, and a lost server's workspaces resume elsewhere when the caller says it is gone (G7.8, G7.17); a scheduler that spreads workspaces over servers is not built.
 
 ## Not before E4
 
-Preview URLs for dev servers, secret injection through an outbound proxy, a Kubernetes install, a second SDK, GPU workloads, and live migration between servers.
+Preview URLs for dev servers, a second SDK, GPU workloads, and live migration between servers. (Secret injection through an outbound proxy and a Kubernetes install, once on this list, already ship.)
