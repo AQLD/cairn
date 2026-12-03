@@ -39,6 +39,8 @@ const (
 	TerminalCloseLost = "terminal/close-lost" // closing a terminal: its input stays open, as if the close got lost on the way
 
 	RunscKillHang = "runsc/kill-hang" // killing a command in a sandbox never returns, as with a sentry wedged by the host's OOM killer
+	RunscNoAnswer = "runsc/no-answer" // a sandbox checked after a host OOM kill does not answer, as a wedged sentry would not
+	RunscHostOOM  = "runsc/host-oom"  // the host's OOM killer is seen to take one of a sandbox's processes
 )
 
 type Set struct {

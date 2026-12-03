@@ -422,6 +422,94 @@ func (r *Runsc) killInSandbox(spec Spec, pid int) error {
 	return ctx.Err()
 }
 
+// watchHostOOM checks a sandbox each time the host's OOM killer has taken
+// one of its processes, until stop closes: if it no longer answers, it is
+// ended from the host.
+func (r *Runsc) watchHostOOM(spec Spec, stop <-chan struct{}) {
+	events := r.memoryEvents(spec)
+	if events == "" {
+		return
+	}
+	seen := oomKillCount(events)
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		n := oomKillCount(events)
+		if r.Failpoints.Check(failpoint.RunscHostOOM) != nil {
+			n = seen + 1
+		}
+		if n <= seen {
+			continue
+		}
+		seen = n
+		if r.answers(spec) {
+			continue
+		}
+		r.log().Warn("the host's OOM killer left the workspace sandbox unable to answer; stopping it from the host", "workspace", spec.ID)
+		r.forceStop(spec)
+		return
+	}
+}
+
+// memoryEvents is the path of the sandbox's cgroup memory.events, from its
+// process (runsc state reads files only), or "" if unknown.
+func (r *Runsc) memoryEvents(spec Spec) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := r.cmd(ctx, spec, "state", containerID(spec)).Output()
+	if err != nil {
+		return ""
+	}
+	var st struct {
+		Pid int `json:"pid"`
+	}
+	if json.Unmarshal(out, &st) != nil || st.Pid <= 0 {
+		return ""
+	}
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", st.Pid))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "0::"); ok {
+			return filepath.Join("/sys/fs/cgroup", rest, "memory.events")
+		}
+	}
+	return ""
+}
+
+// oomKillCount is memory.events' oom_kill: processes the host's OOM killer
+// has taken in the cgroup.
+func oomKillCount(path string) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "oom_kill "); ok {
+			n, _ := strconv.Atoi(strings.TrimSpace(v))
+			return n
+		}
+	}
+	return 0
+}
+
+// answers reports whether the sandbox's sentry still answers a request
+// (listing its processes) within 10 s.
+func (r *Runsc) answers(spec Spec) bool {
+	if r.Failpoints.Check(failpoint.RunscNoAnswer) != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return r.cmd(ctx, spec, "ps", containerID(spec)).Run() == nil
+}
+
 // forceStop ends a sandbox from the host without its cooperation: its
 // processes are killed, then runsc removes what is left.
 func (r *Runsc) forceStop(spec Spec) {
@@ -599,6 +687,13 @@ func (r *Runsc) Exec(ctx context.Context, spec Spec, req ExecRequest) (ExecResul
 	}
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
+	// While the command runs, the host's OOM killer may take one of the
+	// sentry's processes and leave the sandbox unable to answer; nothing then
+	// ends the command. Watch for that, and end such a sandbox from the host:
+	// the command then returns as one whose sandbox died, and is healed below.
+	watchDone := make(chan struct{})
+	defer close(watchDone)
+	go r.watchHostOOM(spec, watchDone)
 
 	select {
 	case err := <-done:
