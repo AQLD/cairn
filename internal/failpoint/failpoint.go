@@ -37,6 +37,8 @@ const (
 	DeleteAfterThaw = "delete/after-thaw" // deleting: the workspace's disk thawed, its sandbox not yet stopped
 
 	TerminalCloseLost = "terminal/close-lost" // closing a terminal: its input stays open, as if the close got lost on the way
+
+	RunscKillHang = "runsc/kill-hang" // killing a command in a sandbox never returns, as with a sentry wedged by the host's OOM killer
 )
 
 type Set struct {
