@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 65 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 138 | 2 | 2 |
-| E4 | 61 | 2 | 1 |
+| E4 | 62 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -25,7 +25,7 @@ What each kind of agent gets done end to end. A step is unblocked when every cap
 | [G11](#g11-a-coding-agent-ships-a-change-over-several-days) A coding agent ships a change over several days | coding agents | 9 of 9 | 9 of 9 | 0 |
 | [G12](#g12-a-data-agent-analyses-private-data-across-sessions) A data agent analyses private data across sessions | data analysis agents | 6 of 6 | 6 of 6 | 0 |
 | [G13](#g13-a-browser-agent-finishes-a-long-web-task-with-a-persons-help) A browser agent finishes a long web task with a person's help | browser and computer-use agents | 5 of 6 | 5 of 6 | 1 |
-| [G14](#g14-a-research-agent-works-many-questions-in-parallel) A research agent works many questions in parallel | research and document agents | 4 of 5 | 5 of 5 | 0 |
+| [G14](#g14-a-research-agent-works-many-questions-in-parallel) A research agent works many questions in parallel | research and document agents | 5 of 5 | 5 of 5 | 0 |
 | [G15](#g15-a-workflow-agent-changes-business-systems-safely) A workflow agent changes business systems safely | workflow and operations agents | 6 of 6 | 6 of 6 | 0 |
 | [G16](#g16-every-user-of-a-product-gets-an-agent-computer-that-is-always-there) Every user of a product gets an agent computer that is always there | products that give each user an agent | 4 of 6 | 5 of 6 | 1 |
 | [G17](#g17-a-training-run-branches-thousands-of-environments-from-one-setup) A training run branches thousands of environments from one setup | agent training and evaluation | 4 of 6 | 6 of 6 | 0 |
@@ -74,7 +74,7 @@ Many short tasks start warm with their tools loaded, use only approved sources, 
 - ✅ **G14.1** Each question starts from a warm save with its tools loaded · E3 · needs full_save, persistent_processes · uses G2.1 ✅, G9.5 ✅
 - ✅ **G14.2** Fetches only from allowed sources · E4 · needs network_control, in_process · uses G5.4 ✅
 - ✅ **G14.3** Reads documents with installed tools (PDF, office files) · E3 · needs agent_tools · uses G1.2 ✅, G1.10 ✅
-- ⏳ **G14.4** A hundred questions run side by side on one server · E4 · uses G2.4 ✅, G9.7 ✅
+- ✅ **G14.4** A hundred questions run side by side on one server · E4 · needs full_save, persistent_processes, linux_bench · uses G2.4 ✅, G9.7 ✅
 - ✅ **G14.5** Finished questions leave nothing behind · E3 · needs full_save, persistent_processes, in_process · uses G10.7 ✅
 
 ## G15 A workflow agent changes business systems safely
