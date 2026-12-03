@@ -1,6 +1,9 @@
 package acceptance
 
 import (
+	"os"
+	"strings"
+
 	"github.com/AQLD/cairn/client"
 )
 
@@ -34,6 +37,36 @@ func init() {
 		e.Must(err)
 		if _, ok := fetch(e, off.ID, "http://"+world.allowedIP+":8080/"); ok {
 			e.T.Fatal("a workspace with the network off reached a server")
+		}
+	})
+
+	register("G13.4", func(e *Env) {
+		world := newEgressNet(e)
+		f, err := os.Open(os.Getenv("CAIRN_TEST_AGENT_TOOLS"))
+		e.Must(err)
+		_, err = e.C.ImportTemplate(e.Ctx, "agent-tools", f)
+		f.Close()
+		e.Must(err)
+		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "browser", Template: "agent-tools", Egress: []string{"allowed.test"}})
+		e.Must(err)
+		startBrowser(e, ws.ID)
+		open := func(url string) string {
+			e.T.Helper()
+			out, err := e.C.Run(e.Ctx, ws.ID, "python3", "/agent/cdp.py", "open", url)
+			e.Must(err)
+			return strings.TrimSpace(out)
+		}
+		if got := open("http://allowed.test:8080/"); !strings.HasPrefix(got, "loaded ") || !strings.Contains(got, "Directory listing") {
+			e.T.Fatalf("the task's site in the browser: %q", got)
+		}
+		for _, url := range []string{"http://other.test:8080/", "http://" + world.otherIP + ":8080/"} {
+			if got := open(url); !strings.HasPrefix(got, "error ") {
+				e.T.Fatalf("the browser opened %s, off the list: %q", url, got)
+			}
+		}
+		// the app inside the workspace is still the browser's to use
+		if got := open("http://127.0.0.1:8000/login"); !strings.HasPrefix(got, "loaded ") {
+			e.T.Fatalf("the workspace's own app in the browser: %q", got)
 		}
 	})
 
