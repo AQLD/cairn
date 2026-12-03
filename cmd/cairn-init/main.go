@@ -382,14 +382,20 @@ func lookPath(name string, env []string, dir string) (string, error) {
 // limit sits above this one as a backstop.
 //
 // Several processes allocating at once can outrun a slow watcher and reach the
-// host's limit, which takes the whole sandbox. So it checks often, and after
-// a kill it waits only until that process's memory is gone (gVisor gives
-// memory back to the host lazily, so counting it as gone earlier lets the
-// others overrun the host's limit), then measures again at once.
+// host's limit, which takes the whole sandbox. So it checks often near the
+// limit, and after a kill it waits only until that process's memory is gone
+// (gVisor gives memory back to the host lazily, so counting it as gone
+// earlier lets the others overrun the host's limit), then measures again.
 func watchMemory(limit int64) {
+	wait := 50 * time.Millisecond
 	for {
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(wait)
 		used, ok := memoryUsed()
+		// Checking costs the sandbox some CPU: often only when near the limit.
+		wait = 50 * time.Millisecond
+		if ok && used > limit/4*3 {
+			wait = 20 * time.Millisecond
+		}
 		if !ok || used <= limit {
 			continue
 		}
