@@ -86,6 +86,7 @@ var Catalog = []Scenario{
 					{ID: "G3.2.4", Title: "Running out of memory never loses the workspace or its files", Milestone: E1, Needs: []Need{NeedResourceLimits}},
 					{ID: "G3.2.5", Title: "Only processes over the memory limit are stopped", Milestone: E1, Needs: []Need{NeedResourceLimits}},
 					{ID: "G3.2.6", Title: "A workspace keeps its disk size through resume, copy and restart", Milestone: E1, Needs: []Need{NeedDiskLimits}},
+					{ID: "G3.2.7", Title: "A sandbox that stops answering is replaced, not waited on forever", Proves: "When a sandbox no longer answers (its sentry wedged, as after the host's OOM killer takes one of its processes), a command past its timeout still comes back, says the workspace was restarted, and the workspace answers the next command with its files intact.", Milestone: E1, Needs: []Need{NeedResourceLimits, NeedInProcess}},
 				}},
 			{ID: "G3.3", Title: "Hitting a quota saves the work instead of killing it", Proves: "Running out of quota never loses work.", Milestone: E4,
 				Children: []Scenario{

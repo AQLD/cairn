@@ -20,7 +20,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"github.com/AQLD/cairn/internal/failpoint"
 )
 
 // Runsc runs each workspace in its own gVisor sandbox, driving runsc directly
@@ -62,6 +65,11 @@ type Runsc struct {
 	guards   map[string]*egressGuard
 	Upstream []string
 	proxies  map[string]*proxyServer // per workspace ID (Spec.Proxy)
+
+	// KillTimeout bounds asking a sandbox to kill a process (default 10 s).
+	// A sandbox that does not answer in time is wedged and torn down.
+	KillTimeout time.Duration
+	Failpoints  *failpoint.Set // tests only
 }
 
 // NewRunsc returns the gVisor runtime. stateDir must be on local disk and
@@ -393,12 +401,52 @@ func (r *Runsc) detached(ctx context.Context, spec Spec, args ...string) error {
 	return nil
 }
 
+// killInSandbox asks the sandbox to kill one of its processes (pid 0: all
+// of them). It fails only if the sandbox does not answer in time.
+func (r *Runsc) killInSandbox(spec Spec, pid int) error {
+	limit := r.KillTimeout
+	if limit <= 0 {
+		limit = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	if r.Failpoints.Check(failpoint.RunscKillHang) != nil {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	args := []string{"kill", containerID(spec), "KILL"}
+	if pid > 0 {
+		args = []string{"kill", "--pid", strconv.Itoa(pid), containerID(spec), "KILL"}
+	}
+	_ = r.run(ctx, spec, args...) // a process already gone is fine
+	return ctx.Err()
+}
+
+// forceStop ends a sandbox from the host without its cooperation: its
+// processes are killed, then runsc removes what is left.
+func (r *Runsc) forceStop(spec Spec) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if out, err := r.cmd(ctx, spec, "state", containerID(spec)).Output(); err == nil {
+		var st struct {
+			Pid int `json:"pid"`
+		}
+		if json.Unmarshal(out, &st) == nil && st.Pid > 0 {
+			_ = syscall.Kill(st.Pid, syscall.SIGKILL)
+		}
+	}
+	_ = r.run(ctx, spec, "delete", "--force", containerID(spec))
+}
+
 func (r *Runsc) Stop(ctx context.Context, spec Spec) error {
 	if r.status(ctx, spec) == "" {
 		r.netDown(spec)
 		return nil
 	}
-	_ = r.run(ctx, spec, "kill", containerID(spec), "KILL")
+	if r.killInSandbox(spec, 0) != nil {
+		r.log().Warn("workspace sandbox does not answer; stopping it from the host", "workspace", spec.ID)
+		r.forceStop(spec)
+	}
 	if err := r.run(ctx, spec, "delete", "--force", containerID(spec)); err != nil && r.status(ctx, spec) != "" {
 		return err
 	}
@@ -528,6 +576,9 @@ func (r *Runsc) Exec(ctx context.Context, spec Spec, req ExecRequest) (ExecResul
 	}
 	c := exec.Command(r.binaryFor(spec), append(r.flags(spec), args...)...)
 	c.Stdin, c.Stdout, c.Stderr = req.Stdin, req.Stdout, req.Stderr
+	// The sandbox holds copies of the output pipes; once the client is gone,
+	// do not wait on them forever.
+	c.WaitDelay = 5 * time.Second
 	if req.TTY != nil && req.Stdin != nil {
 		// A terminal's input never ends on its own: copied by exec.Cmd, Wait
 		// would wait for it after the shell exits. Hand the process a pipe and
@@ -565,10 +616,16 @@ func (r *Runsc) Exec(ctx context.Context, spec Spec, req ExecRequest) (ExecResul
 		return res, err
 	case <-runCtx.Done():
 		// kill the process inside the sandbox, then the client
+		wedged := false
 		if data, err := os.ReadFile(pidFile); err == nil {
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-				_ = r.run(context.Background(), spec, "kill", "--pid", strconv.Itoa(pid), containerID(spec), "KILL")
+				wedged = r.killInSandbox(spec, pid) != nil
 			}
+		}
+		if wedged {
+			// the sandbox holds the command's output pipes: end it first
+			r.forceStop(spec)
+			_ = c.Process.Kill()
 		}
 		select {
 		case <-done:
@@ -577,6 +634,17 @@ func (r *Runsc) Exec(ctx context.Context, spec Spec, req ExecRequest) (ExecResul
 			<-done
 		}
 		res := ExecResult{ExitCode: -1}
+		if wedged {
+			// The sentry no longer answers: typically the host's OOM killer
+			// took one of its processes. Nothing more will run in it, so it
+			// is replaced, from its filesystem, like a sandbox that died.
+			if req.Stderr != nil {
+				fmt.Fprintln(req.Stderr, "cairn: the workspace stopped responding (most likely it ran out of memory) and has been restarted; running processes were lost")
+			}
+			if herr := r.heal(context.WithoutCancel(ctx), spec, "sandbox stopped answering"); herr != nil {
+				return res, herr
+			}
+		}
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			res.TimedOut = true
 			return res, nil

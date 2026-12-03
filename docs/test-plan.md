@@ -7,7 +7,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | Milestone | Implemented | Pending | Benchmarks |
 | --- | --- | --- | --- |
 | E0 | 4 | 0 | 1 |
-| E1 | 64 | 0 | 4 |
+| E1 | 65 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 138 | 2 | 2 |
 | E4 | 61 | 2 | 1 |
@@ -177,6 +177,7 @@ A platform can give each end user a walled-off workspace with limits it sets. Ga
   - ✅ **G3.2.4** Running out of memory never loses the workspace or its files · E1 · needs resource_limits
   - ✅ **G3.2.5** Only processes over the memory limit are stopped · E1 · needs resource_limits
   - ✅ **G3.2.6** A workspace keeps its disk size through resume, copy and restart · E1 · needs disk_limits
+  - ✅ **G3.2.7** A sandbox that stops answering is replaced, not waited on forever · E1 · needs resource_limits, in_process
 - 📂 **G3.3** Hitting a quota saves the work instead of killing it · E4
   - ✅ **G3.3.1** A workspace that uses up its run-time quota is paused with its processes and files · E4 · needs full_save, in_process
   - ✅ **G3.3.2** Over its quota, a workspace refuses new work but its files stay readable · E4 · needs in_process

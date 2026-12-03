@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"strconv"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/AQLD/cairn/client"
+	"github.com/AQLD/cairn/internal/failpoint"
+	"github.com/AQLD/cairn/internal/runtime"
 )
 
 // Scenarios that need a real sandbox (runsc): full saves of running processes,
@@ -216,6 +219,41 @@ print(n)"`
 
 	// G3.2.4: even a stampede of allocations (several processes at once, faster
 	// than any watcher) costs at most the running processes, never the files.
+	register("G3.2.7", func(e *Env) {
+		rs, ok := e.rt.(*runtime.Runsc)
+		if !ok {
+			e.T.Skip("needs the runsc runtime")
+		}
+		rs.Failpoints, rs.KillTimeout = e.Failpoints, 2*time.Second
+		e.T.Cleanup(func() { rs.Failpoints, rs.KillTimeout = nil, 0 })
+		ws := e.Workspace("wedged")
+		e.Sh(ws.ID, "echo precious > /root/work.txt")
+
+		// the sandbox stops answering (as when the host's OOM killer takes
+		// one of the sentry's processes) while a command runs past its timeout
+		e.Failpoints.Enable(failpoint.RunscKillHang, errors.New("sentry wedged"))
+		start := time.Now()
+		res, err := e.C.Exec(e.Ctx, ws.ID, client.Exec{Command: []string{"sleep", "600"}, TimeoutMS: 1000})
+		e.Must(err)
+		if !res.TimedOut {
+			e.T.Fatalf("a command past its timeout in a wedged sandbox: %+v", res)
+		}
+		if took := time.Since(start); took > 45*time.Second {
+			e.T.Fatalf("the timeout took %v to come back", took)
+		}
+		if !strings.Contains(res.Stderr, "restarted") {
+			e.T.Fatalf("stderr %q does not say the workspace was restarted", res.Stderr)
+		}
+		e.Failpoints.Disable(failpoint.RunscKillHang)
+
+		// the workspace answers again, files intact, nothing of the old sandbox left
+		Equal(e, "workspace answers", e.Sh(ws.ID, "echo ok"), "ok\n")
+		Equal(e, "files intact", e.Sh(ws.ID, "cat /root/work.txt"), "precious\n")
+		if n := runningCount(e, ws.ID, "sleep 600"); n != 0 {
+			e.T.Fatalf("%d of the wedged sandbox's processes still run", n)
+		}
+	})
+
 	register("G3.2.4", func(e *Env) {
 		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "stampede", Limits: client.Limits{MemoryMB: 256}})
 		e.Must(err)
