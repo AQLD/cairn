@@ -69,7 +69,9 @@ type Runsc struct {
 	// KillTimeout bounds asking a sandbox to kill a process (default 10 s).
 	// A sandbox that does not answer in time is wedged and torn down.
 	KillTimeout time.Duration
-	Failpoints  *failpoint.Set // tests only
+	// StatusTimeout bounds asking runsc for a sandbox's state (default 15 s).
+	StatusTimeout time.Duration
+	Failpoints    *failpoint.Set // tests only
 }
 
 // NewRunsc returns the gVisor runtime. stateDir must be on local disk and
@@ -324,10 +326,27 @@ func containerID(spec Spec) string { return "cairn-" + spec.ID }
 func bundleDir(spec Spec) string { return filepath.Join(filepath.Dir(spec.RootDir), "bundle") }
 
 // status is runsc's view of a sandbox: "running", "stopped", "paused", or ""
-// if it does not exist.
+// if it does not exist; "unresponsive" if runsc does not say in time (it
+// can block on a sandbox whose sentry no longer answers).
 func (r *Runsc) status(ctx context.Context, spec Spec) string {
-	out, err := r.cmd(ctx, spec, "state", containerID(spec)).Output()
+	limit := r.StatusTimeout
+	if limit <= 0 {
+		limit = 15 * time.Second
+	}
+	sctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	if r.Failpoints.Check(failpoint.RunscStateHang) != nil {
+		<-sctx.Done()
+		if ctx.Err() == nil {
+			return "unresponsive"
+		}
+		return ""
+	}
+	out, err := r.cmd(sctx, spec, "state", containerID(spec)).Output()
 	if err != nil {
+		if errors.Is(sctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return "unresponsive"
+		}
 		return ""
 	}
 	var st struct {
@@ -355,6 +374,9 @@ func (r *Runsc) Start(ctx context.Context, spec Spec) error {
 		// engine enforces (only the host side: the sandbox owns its interface)
 		return r.firewall(spec)
 	case "":
+	case "unresponsive":
+		r.log().Warn("workspace sandbox does not answer; stopping it from the host", "workspace", spec.ID)
+		r.forceStop(spec)
 	default:
 		_ = r.run(ctx, spec, "delete", "--force", containerID(spec))
 	}
@@ -457,21 +479,13 @@ func (r *Runsc) watchHostOOM(spec Spec, stop <-chan struct{}) {
 }
 
 // memoryEvents is the path of the sandbox's cgroup memory.events, from its
-// process (runsc state reads files only), or "" if unknown.
+// process, or "" if unknown.
 func (r *Runsc) memoryEvents(spec Spec) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := r.cmd(ctx, spec, "state", containerID(spec)).Output()
-	if err != nil {
+	pid := sandboxPID(spec)
+	if pid <= 0 {
 		return ""
 	}
-	var st struct {
-		Pid int `json:"pid"`
-	}
-	if json.Unmarshal(out, &st) != nil || st.Pid <= 0 {
-		return ""
-	}
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", st.Pid))
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
 	if err != nil {
 		return ""
 	}
@@ -515,15 +529,29 @@ func (r *Runsc) answers(spec Spec) bool {
 func (r *Runsc) forceStop(spec Spec) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if out, err := r.cmd(ctx, spec, "state", containerID(spec)).Output(); err == nil {
-		var st struct {
-			Pid int `json:"pid"`
-		}
-		if json.Unmarshal(out, &st) == nil && st.Pid > 0 {
-			_ = syscall.Kill(st.Pid, syscall.SIGKILL)
-		}
+	if pid := sandboxPID(spec); pid > 0 {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 	_ = r.run(ctx, spec, "delete", "--force", containerID(spec))
+}
+
+// sandboxPID finds a workspace's sandbox process from /proc, without asking
+// runsc (which can block on a sandbox that no longer answers); 0 if none.
+func sandboxPID(spec Spec) int {
+	procs, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+	for _, p := range procs {
+		b, err := os.ReadFile(p)
+		if err != nil || !bytes.HasPrefix(b, []byte("runsc-sandbox\x00")) {
+			continue
+		}
+		for _, arg := range strings.Split(strings.TrimRight(string(b), "\x00"), "\x00") {
+			if arg == containerID(spec) {
+				pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(p)))
+				return pid
+			}
+		}
+	}
+	return 0
 }
 
 func (r *Runsc) Stop(ctx context.Context, spec Spec) error {
@@ -598,7 +626,11 @@ func (r *Runsc) Restore(ctx context.Context, spec Spec, dir string) error {
 	if err != nil {
 		return err
 	}
-	if r.status(ctx, spec) != "" {
+	switch r.status(ctx, spec) {
+	case "":
+	case "unresponsive":
+		r.forceStop(spec)
+	default:
 		_ = r.run(ctx, spec, "delete", "--force", containerID(spec))
 	}
 	if err := r.useBinary(spec, bin); err != nil {
