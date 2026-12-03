@@ -254,6 +254,51 @@ print(n)"`
 		}
 	})
 
+	register("G3.2.9", func(e *Env) {
+		rs, ok := e.rt.(*runtime.Runsc)
+		if !ok {
+			e.T.Skip("needs the runsc runtime")
+		}
+		rs.Failpoints = e.Failpoints
+		e.T.Cleanup(func() { rs.Failpoints = nil })
+		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "host-oom", Limits: client.Limits{MemoryMB: 1024}})
+		e.Must(err)
+		e.Sh(ws.ID, "echo precious > /root/work.txt")
+
+		// a command with no timeout is running when the host's OOM killer
+		// takes one of the sandbox's processes, and the sandbox then no
+		// longer answers (failpoints stand in for the kill and the wedge)
+		e.Failpoints.Enable(failpoint.RunscNoAnswer, errors.New("sentry wedged"))
+		type result struct {
+			res *client.ExecResult
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			res, err := e.C.Exec(e.Ctx, ws.ID, client.Exec{Command: []string{"sleep", "600"}})
+			done <- result{res, err}
+		}()
+		waitFor(e, "the long command runs", 10*time.Second, func() bool { return runningCount(e, ws.ID, "sleep 600") == 1 })
+		// the host's OOM killer takes one of its processes (the engine reads
+		// the sandbox's real memory.events; the failpoint adds the kill)
+		e.Failpoints.Enable(failpoint.RunscHostOOM, errors.New("host OOM kill"))
+		select {
+		case r := <-done:
+			if r.err != nil {
+				e.T.Fatalf("the long command: %v", r.err)
+			}
+			if !strings.Contains(r.res.Stderr, "restarted") {
+				e.T.Fatalf("the long command ended without saying the workspace was restarted: %+v", r.res)
+			}
+		case <-time.After(60 * time.Second):
+			e.T.Fatal("60 s after the host's OOM killer struck, a command in the sandbox that no longer answers still waits")
+		}
+		e.Failpoints.Disable(failpoint.RunscNoAnswer)
+		e.Failpoints.Disable(failpoint.RunscHostOOM)
+		Equal(e, "workspace answers", e.Sh(ws.ID, "echo ok"), "ok\n")
+		Equal(e, "files intact", e.Sh(ws.ID, "cat /root/work.txt"), "precious\n")
+	})
+
 	register("G3.2.4", func(e *Env) {
 		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "stampede", Limits: client.Limits{MemoryMB: 256}})
 		e.Must(err)
