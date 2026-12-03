@@ -198,6 +198,10 @@ func handle(r *reaper, conn *net.UnixConn) {
 		req.Dir = "/"
 	}
 
+	// Memory-limit kills from here on are this command's business, even one
+	// that comes before the command's start has been reported.
+	kills := oomKills.since()
+
 	// Pipes live inside the sandbox: the command's ends go to the command, ours
 	// go to the client. A terminal is one file for both.
 	var ours, theirs []*os.File
@@ -255,7 +259,6 @@ func handle(r *reaper, conn *net.UnixConn) {
 
 	// The client going away (killed for a timeout, or by a restore) ends the
 	// command, as closing a terminal would.
-	kills := oomKills.since()
 	gone := make(chan struct{})
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
@@ -377,25 +380,45 @@ func lookPath(name string, env []string, dir string) (string, error) {
 // kills the whole sandbox. So, like the kernel's OOM killer, this kills the
 // biggest process once the workspace uses more than its limit; the host's own
 // limit sits above this one as a backstop.
+//
+// Several processes allocating at once can outrun a slow watcher and reach the
+// host's limit, which takes the whole sandbox. So it checks often, and after
+// a kill it waits only until that process's memory is gone (gVisor gives
+// memory back to the host lazily, so counting it as gone earlier lets the
+// others overrun the host's limit), then measures again at once.
 func watchMemory(limit int64) {
 	for {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 		used, ok := memoryUsed()
 		if !ok || used <= limit {
 			continue
 		}
 		// Never kill a process that cannot be the problem; memory not held by
 		// processes is the host limit's business.
-		if pid, rss := biggestProcess(); pid > 0 && rss >= 4<<20 {
-			comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-			note := fmt.Sprintf("out of memory: killed process %d (%s, %d MiB); the workspace's limit is %d MiB",
-				pid, strings.TrimSpace(string(comm)), rss>>20, limit>>20)
-			fmt.Fprintln(os.Stderr, "cairn-init:", note)
-			oomKills.record(note)
-			time.Sleep(200 * time.Millisecond) // let the memory go before measuring again
+		pid, rss := biggestProcess()
+		if pid <= 0 || rss < 4<<20 {
+			continue
+		}
+		comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+		note := fmt.Sprintf("out of memory: killed process %d (%s, %d MiB); the workspace's limit is %d MiB",
+			pid, strings.TrimSpace(string(comm)), rss>>20, limit>>20)
+		// recorded before the kill: a command that ends because of it must
+		// find the note when its exit is reported
+		oomKills.record(note)
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		fmt.Fprintln(os.Stderr, "cairn-init:", note)
+		for deadline := time.Now().Add(200 * time.Millisecond); !released(pid) && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
 		}
 	}
+}
+
+// released reports whether a killed process holds no memory any more: gone,
+// or a zombie (resident size 0).
+func released(pid int) bool {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/statm", pid))
+	f := strings.Fields(string(data))
+	return err != nil || len(f) < 2 || f[1] == "0"
 }
 
 // oomKills remembers memory-limit kills so a command that was running at the
@@ -467,7 +490,8 @@ func memoryUsed() (int64, bool) {
 }
 
 // biggestProcess finds the process with the most resident memory, never
-// process 1.
+// process 1 nor one of cairn-init's own (a command's client: killing it
+// would end the command without saying why).
 func biggestProcess() (pid int, rss int64) {
 	entries, _ := os.ReadDir("/proc")
 	page := int64(os.Getpagesize())
@@ -479,6 +503,9 @@ func biggestProcess() (pid int, rss int64) {
 	for _, e := range entries {
 		p, err := strconv.Atoi(e.Name())
 		if err != nil || p == 1 {
+			continue
+		}
+		if comm, _ := os.ReadFile("/proc/" + e.Name() + "/comm"); strings.TrimSpace(string(comm)) == "cairn-init" {
 			continue
 		}
 		data, err := os.ReadFile("/proc/" + e.Name() + "/statm")
