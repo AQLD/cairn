@@ -33,6 +33,14 @@ jobs:
   gvisor:
     # The acceptance suite on real gVisor sandboxes (as root: runsc needs it),
     # with disk images, memory limits, full saves and the kill -9 harness.
+    # Two shards by goal, four scenarios at a time on each runner: run whole
+    # and one at a time, the suite took 24-37 minutes and timed out at 35.
+    # "heavy" is the goals that take about half the time; "rest" is every
+    # other goal, new ones included.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [heavy, rest]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -52,18 +60,29 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/previous" "$BASE"
           (cd "$RUNNER_TEMP/previous" && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/previous-bin/" ./cmd/cairnd ./cmd/cairn-init)
           echo "upgrading from $(git log -1 --format='%h %s' "$BASE")" >> "$GITHUB_STEP_SUMMARY"
-      - name: Acceptance suite on gVisor
+      - name: Acceptance suite on gVisor (${{ matrix.shard }} goals)
         shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          sudo env "PATH=$PATH" CAIRN_TEST_LEAKS=fail \
+          set -o pipefail
+          heavy="1 3 5 6 12 13 19"
+          goals=$(grep -oE 'ID: "G[0-9]+"' spec/catalog.go | grep -oE '[0-9]+' | sort -n)
+          pick=""
+          for g in $goals; do
+            if [[ " $heavy " == *" $g "* ]]; then in=heavy; else in=rest; fi
+            if [ "$in" = "$SHARD" ]; then pick="$pick${pick:+|}$g"; fi
+          done
+          echo "goals in this shard: $pick" >> "$GITHUB_STEP_SUMMARY"
+          sudo env "PATH=$PATH" CAIRN_TEST_LEAKS=fail CAIRN_TEST_PARALLEL=4 \
             CAIRN_PREVIOUS_CAIRND="$RUNNER_TEMP/previous-bin/cairnd" CAIRN_PREVIOUS_INIT="$RUNNER_TEMP/previous-bin/cairn-init" \
-            devenv/accept-runsc.sh "$PWD" -v -timeout 35m -run TestEndGoals 2>&1 | tee accept.log
+            devenv/accept-runsc.sh "$PWD" -v -timeout 35m -parallel 4 -run "TestEndGoals/G($pick)_" 2>&1 | tee accept.log
       - name: Summary
         if: always()
         shell: bash
         run: |
           {
-            echo "### gVisor acceptance"
+            echo "### gVisor acceptance (${{ matrix.shard }} goals)"
             echo "passed: $(grep -E -- '--- PASS: .*G[0-9]+\.[0-9]' accept.log | grep -vc /self)"
             echo "skipped: $(grep -E -- '--- SKIP' accept.log | grep -vc /self)"
             echo '```'
@@ -74,7 +93,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: gvisor-accept-log
+          name: gvisor-accept-log-${{ matrix.shard }}
           path: accept.log
 
   docker:
