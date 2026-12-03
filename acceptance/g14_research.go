@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,6 +238,67 @@ func init() {
 				e.T.Fatalf("copy %d's tool has answered %v: copies share questions", i, a.Answered)
 			}
 			e.T.Logf("copy %d: answered in %v (loading took %.1fs)", i, took.Round(time.Millisecond), tool.Took)
+		}
+	})
+
+	register("G14.4", func(e *Env) {
+		n := 100
+		if v, err := strconv.Atoi(os.Getenv("CAIRN_G14_4_COPIES")); err == nil && v > 0 {
+			n = v // a smaller run on a smaller host
+		}
+		warm, tool := warmResearch(e)
+		start := time.Now()
+		var copies []client.Workspace
+		for len(copies) < n { // one request makes at most 64
+			batch, err := e.C.Copy(e.Ctx, warm.ID, min(64, n-len(copies)))
+			e.Must(err)
+			copies = append(copies, batch...)
+		}
+		Equal(e, "copies", len(copies), n)
+		made := time.Since(start)
+
+		// every question at once, each in its own copy of the loaded tool
+		type result struct {
+			i    int
+			a    answer
+			took time.Duration
+			err  error
+		}
+		results := make(chan result, n)
+		asked := time.Now()
+		for i, c := range copies {
+			go func(i int, ws string) {
+				t := time.Now()
+				out, err := e.C.Run(e.Ctx, ws, "python3", "ask.py", fmt.Sprintf("w%d", i))
+				r := result{i: i, took: time.Since(t), err: err}
+				if err == nil {
+					r.err = json.Unmarshal([]byte(out), &r.a)
+				}
+				results <- r
+			}(i, c.ID)
+		}
+		var slowest time.Duration
+		for range copies {
+			r := <-results
+			if r.err != nil {
+				e.T.Fatalf("question %d: %v", r.i, r.err)
+			}
+			q := fmt.Sprintf("w%d", r.i)
+			Equal(e, "the loaded tool answers "+q, r.a.PID, tool.PID)
+			Equal(e, "documents found for "+q, r.a.Docs, researchDocs(q))
+			if len(r.a.Answered) != 1 || r.a.Answered[0] != q {
+				e.T.Fatalf("copy %d's tool has answered %v: copies share questions", r.i, r.a.Answered)
+			}
+			slowest = max(slowest, r.took)
+		}
+		e.T.Logf("%d copies made in %v; all %d questions answered in %v (slowest %v); loading the tool took %.1fs once",
+			n, made.Round(time.Millisecond), n, time.Since(asked).Round(time.Millisecond), slowest.Round(time.Millisecond), tool.Took)
+		if b, err := os.ReadFile("/proc/meminfo"); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.HasPrefix(l, "MemAvailable:") {
+					e.T.Logf("host with %d copies running: %s", n, strings.Join(strings.Fields(l), " "))
+				}
+			}
 		}
 	})
 
