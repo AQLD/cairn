@@ -84,7 +84,7 @@ How the order is chosen:
 | 24 | Density and CPU-sharing benchmarks |
 
 **Gate:** G3 and G8 (limit and escape tests), G10.5 (72-hour soak with no leaks), G9.7 (density measured against seven workspaces per 8 vCPU / 32 GiB server). Passing E4 opens the first public release.
-**Status:** built, and more: per-caller API keys, an audit log, secrets injected by an outbound proxy, TLS, signed releases. 62 of 63 scenarios implemented; G10.5 (the 72-hour soak) is open.
+**Status:** built, and more: per-caller API keys, an audit log, secrets injected by an outbound proxy, each employee's own credentials from Kubernetes Secrets, an MCP gateway (allowed servers and tools, every call audited), TLS, signed releases. 62 of 63 scenarios implemented; G10.5 (the 72-hour soak) is open.
 
 ## E5: Many servers
 
