@@ -46,6 +46,9 @@ type Capabilities struct {
 	SharedTemplates bool `json:"shared_templates"`
 	// Terminal: a command can run on an interactive terminal (ExecRequest.TTY).
 	Terminal bool `json:"terminal"`
+	// Docker: a workspace can be given what a Docker daemon needs inside it
+	// (Spec.Docker) without that reaching the host.
+	Docker bool `json:"docker"`
 }
 
 // Limits are the resources a workspace may use. Zero means the engine default.
@@ -62,6 +65,11 @@ type Spec struct {
 	RootDir  string // the workspace filesystem; owned by the engine
 	Limits   Limits
 	Network  bool
+	// Docker gives the workspace what a Docker daemon needs inside it: every
+	// capability and the cgroup filesystems. Only for a runtime whose
+	// Capabilities().Docker is set: there they act on the sandbox's own
+	// kernel, never the host's.
+	Docker bool
 	// Egress, when set, limits a workspace with network on to these names
 	// ("pypi.org", "*.github.com") and IPv4 ranges (see ParseEgress).
 	Egress []string

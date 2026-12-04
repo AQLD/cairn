@@ -2,7 +2,7 @@
 // through the REST API.
 //
 //	cairn up [--build] | down [--purge] | status
-//	cairn create [--name NAME] [--template T] [--network | --allow NAME|RANGE ...]
+//	cairn create [--name NAME] [--template T] [--network | --allow NAME|RANGE ...] [--docker]
 //	cairn template import NAME ROOTFS.tar | template pull NAME IMAGE | template ls | template rm NAME
 //	cairn ls
 //	cairn exec WORKSPACE -- COMMAND [ARGS...]
@@ -55,7 +55,7 @@ commands:
   doctor                                  check the engine, agents and project; say how to fix
   run [--no-push] -- COMMAND [ARGS...]    push this project's edits into its workspace, run there
   version                                 print this CLI's version
-  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N]
+  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker]
                                           create a workspace (from a template)
   secret set NAME --host HOST...          store a secret (value read from stdin; sent only to those hosts)
   secret ls | secret rm NAME              list (never values) or delete secrets
@@ -190,6 +190,7 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		name := fs.String("name", "", "workspace name")
 		template := fs.String("template", "", "template to start from (default: the engine's)")
 		network := fs.Bool("network", false, "allow outbound network access")
+		docker := fs.Bool("docker", false, "let a Docker daemon run inside (gVisor only; see docs/compatibility.md)")
 		memory := fs.Int64("memory", 0, "memory limit in MB (default: the engine's)")
 		disk := fs.Int64("disk", 0, "disk size in MB (default: the engine's)")
 		cpus := fs.Float64("cpus", 0, "CPU limit, in CPUs (default: the engine's)")
@@ -203,7 +204,7 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		if *runQuota > 0 {
 			quota = &client.Quota{RunSeconds: int64(runQuota.Seconds())}
 		}
-		ws, err := c.CreateWorkspace(ctx, client.CreateWorkspace{Name: *name, Template: *template, Network: *network, Egress: allow,
+		ws, err := c.CreateWorkspace(ctx, client.CreateWorkspace{Name: *name, Template: *template, Network: *network, Docker: *docker, Egress: allow,
 			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota})
 		if err != nil {
 			return 1, err

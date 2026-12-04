@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 138 | 2 | 2 |
+| E3 | 142 | 2 | 2 |
 | E4 | 65 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -140,6 +140,11 @@ Work done in a workspace is still there, exactly as it was, after a save and res
 - ✅ **G1.13** A file written through the API is seen whole by the workspace's programs · E1
 - ✅ **G1.14** A project folder goes into a workspace and comes back unchanged · E3
 - ✅ **G1.15** Reading a file that a program is still writing returns a whole snapshot of it · E1 · needs persistent_processes
+- 📂 **G1.16** A coding agent builds and runs Docker images in its workspace · E3
+  - ✅ **G1.16.1** Images build and run inside the workspace · E3 · needs docker_tools, isolation, persistent_processes
+  - ✅ **G1.16.2** A running container survives a full save · E3 · needs docker_tools, full_save, persistent_processes
+  - ✅ **G1.16.3** Without Docker on, a workspace cannot run a Docker daemon · E3 · needs docker_tools, isolation, persistent_processes
+  - ✅ **G1.16.4** A runtime that cannot contain Docker refuses it · E3
 - ✅ **G1.11** Files in /tmp are kept like any other file · E1 · needs isolation, in_process
 - 📂 **G1.7** Golden workloads save and resume correctly · E0 · needs full_save
   - ✅ **G1.7.1** Python script with open files · E0 · needs full_save
