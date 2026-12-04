@@ -1,5 +1,7 @@
 # Roadmap
 
+Cairn runs AI agents on your own servers, so nothing leaves your network: each agent gets a private computer that reaches only what you allow, uses credentials it never holds, and leaves an audit trail. This page is how it gets there.
+
 Cairn is built in six milestones. Each answers one question and ends at a gate: a set of end-goal scenarios from [`spec/catalog.go`](spec/catalog.go) that must all pass. The next milestone starts only when the gate passes. Live status per scenario is in [docs/test-plan.md](docs/test-plan.md).
 
 How the order is chosen:
