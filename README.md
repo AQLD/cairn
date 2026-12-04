@@ -19,9 +19,9 @@
 
 **Run AI agents on your own servers. Nothing leaves your network.**
 
-Cairn is an open-source engine that gives every agent, for example each of your employees' agents, a private Linux computer inside your own infrastructure. It reaches only the hosts you allow, uses your credentials without ever holding them, and leaves a record of everything it did. The agent can save its computer at any moment, resume it days later on another server, or copy it to try several ideas at once.
+Cairn is an open-source engine that gives every agent, for example each of your employees' agents, a private Linux computer inside your own infrastructure. It reaches only the hosts and internal MCP tools you allow, acts with its employee's own credentials without ever holding them, and leaves a record of everything it did. The agent can save its computer at any moment, resume it days later on another server, or copy it to try several ideas at once.
 
-> **Status: early development.** [The latest release](https://github.com/AQLD/cairn/releases/latest) installs on your Kubernetes cluster with one Helm command ([quickstart below](#five-minute-quickstart-on-kubernetes)), on a Linux server (`install.sh --server`) or on your laptop. Each engine runs its workspaces on the server it is on; spreading one company's workspaces over many servers is on the [roadmap](ROADMAP.md). Expect breaking changes before 1.0. Workspaces run on gVisor: see [docs/compatibility.md](docs/compatibility.md) for the known differences from a regular Linux machine. What is proven, scenario by scenario, is in [docs/test-plan.md](docs/test-plan.md).
+> **Status: early development.** [The latest release](https://github.com/AQLD/cairn/releases/latest) installs on your Kubernetes cluster with one Helm command ([quickstart below](#five-minute-quickstart-on-kubernetes)), on a Linux server (`install.sh --server`) or on your laptop. Workspaces move between servers through object storage; a scheduler that spreads them over servers by itself is on the [roadmap](ROADMAP.md). Expect breaking changes before 1.0. Workspaces run on gVisor: see [docs/compatibility.md](docs/compatibility.md) for the known differences from a regular Linux machine. What is proven, scenario by scenario, is in [docs/test-plan.md](docs/test-plan.md).
 
 ## Five-minute quickstart on Kubernetes
 
@@ -35,16 +35,21 @@ kubectl -n cairn port-forward svc/cairn 7420:7420 &
 export CAIRN_ENDPOINT=http://127.0.0.1:7420
 export CAIRN_TOKEN=$(kubectl -n cairn get secret cairn-token -o jsonpath='{.data.token}' | base64 -d)
 
-# 2. give an employee's agent its own key: it sees only its own workspaces
-cairn key create alice --scope write --own          # prints alice's token once
+# 2. give an employee's agent its own key: it sees only its own workspaces, and acts as alice
+cairn key create alice --scope write --own --user alice@corp.example   # prints alice's token once
 
-# 3. as alice's agent: a computer that reaches only PyPI
-export CAIRN_TOKEN=<alice's token>
-ws=$(cairn create --allow pypi.org --allow files.pythonhosted.org)
+# 3. alice's GitHub token stays in a Kubernetes Secret; Cairn records only where it is
+kubectl -n cairn create secret generic alice-github --from-literal=token=<alice's GitHub token>
+cairn credential set GITHUB_TOKEN --user alice@corp.example --ref k8s://cairn/alice-github/token --host api.github.com
+
+# 4. as alice's agent: a computer that reaches only PyPI and GitHub, with her token
+export CAIRN_TOKEN=<alice's Cairn token>
+ws=$(cairn create --allow pypi.org --allow files.pythonhosted.org --allow api.github.com --secret GITHUB_TOKEN)
 cairn exec $ws -- pip install requests              # works
 cairn exec $ws -- python3 -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"   # refused: not on the list
+cairn exec $ws -- sh -c 'echo $GITHUB_TOKEN'        # a placeholder; requests to api.github.com carry alice's token
 
-# 4. as the platform team: who did what
+# 5. as the platform team: who did what
 export CAIRN_TOKEN=$(kubectl -n cairn get secret cairn-token -o jsonpath='{.data.token}' | base64 -d)
 cairn audit --since 1h                               # or open http://127.0.0.1:7420/audit
 ```
@@ -63,6 +68,17 @@ What a platform team does to give five employees' agents their own computers, en
 | Engine pod restarted (upgrade, node drain) | back in 12 s; every employee's files and running processes kept |
 | Security team reads the audit | 43 actions, each with the employee's key; also at `/audit` |
 
+Each employee's own credentials and internal MCP tools, on the same kind of cluster (GitHub and the internal MCP servers stood in for by test servers):
+
+| Step | Result |
+| --- | --- |
+| Alice's and Bob's GitHub tokens in Kubernetes Secrets; each one's agent calls GitHub | each sends only their own token; the workspaces hold placeholders |
+| Bob's key asks for a workspace as Alice | refused |
+| Any token in Cairn's database, saves or logs | none: Cairn stores where it is, never what it is |
+| Alice's agent calls an allowed tool on the internal tickets MCP server | answered, with her own token |
+| It calls `delete_project`, not on its list; it asks the hr MCP server, not given to it | refused, never reaches tickets; hr unreachable |
+| Security team reads the audit | every credential use and tool call, with whose and which tool, never argument values |
+
 ## What works today
 
 Each line is proven by the scenarios named, run on gVisor on every change.
@@ -70,10 +86,12 @@ Each line is proven by the scenarios named, run on gVisor on every change.
 - **Walled off.** Every workspace is a gVisor sandbox with its own kernel, CPU, memory and disk limits; one cannot see or reach another (G3, G8).
 - **Reaches only what you allow.** Network is off by default; switched on, a workspace reaches only an allow-list of names and address ranges, never cloud metadata (G5.4, G15.2).
 - **Uses credentials it never holds.** Secrets are added to outgoing HTTPS requests by the engine; they never land in the workspace, its memory or its saves, and work only for the hosts they are bound to (G5.9, G15.1, [docs/design/secrets.md](docs/design/secrets.md)).
+- **Acts as its employee.** Each workspace belongs to one of your users; their own credentials stay in Kubernetes Secrets (Vault, AWS, Azure and GCP through External Secrets Operator), Cairn keeps only a reference, and a workspace uses its own user's credentials, never anyone else's (G5.12, G5.13).
+- **Calls only the MCP tools you allow.** A workspace reaches only the internal MCP servers declared for it, and on each only the tools on its list; other tools are refused and hidden, and every call is recorded (G5.11, [docs/design/mcp-gateway.md](docs/design/mcp-gateway.md)).
 - **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, `cairn audit` and a read-only page at `/audit` show it by time, workspace and key, and `cairnd --audit-log` copies it to a file or syslog for your SIEM (G5.7, G5.8).
 - **Never loses work.** Save files, memory and running programs; resume, rewind or copy, on the same server or another after the first is lost (G1, G2, G7.17, G18). Hitting a quota or running out of memory costs processes, not the workspace (G3.2, G3.3).
 
-Not yet: credentials owned by each employee (today an admin sets them for all), per-tool control of MCP servers a workspace calls, database credentials the agent never holds (today only HTTPS), and many servers sharing workspaces.
+Not yet: database credentials the agent never holds (today only HTTP(S)), changing a workspace's MCP servers after it is made, and a scheduler spreading workspaces over many servers.
 
 ## How it works
 
@@ -169,12 +187,14 @@ Every download is checked: Cairn's against the release's SHA256SUMS (and its sig
 - A volume that fills never loses a workspace's write: below a reserve, writes wait until there is room
 - Outbound allow-lists per workspace (`cairn create --allow pypi.org --allow '*.github.com'`): only those names and ranges are reachable
 - Secrets a workspace uses but never holds (`cairn secret set GITHUB_TOKEN --host github.com`, then `secrets` on create): it gets a placeholder, swapped for the value only on requests to the secret's hosts, so no disk, save or copy carries it
+- Credentials owned by each of your users, kept in Kubernetes Secrets and used only by that user's workspaces (`cairn credential set GITHUB_TOKEN --user alice@corp --ref k8s://ns/secret/key --host github.com`)
+- An MCP gateway: the internal MCP servers and tools a workspace may call, enforced by the engine and audited (`cairn create --mcp tickets=URL --mcp-tools tickets:search_tickets`)
 - The API over HTTPS (`cairnd --tls-cert --tls-key`, renewed certificates picked up without a restart; clients trust a private CA with `CAIRN_CA_CERT`)
 - REST API, CLI, MCP server and Python SDK; `cairn setup` connects Claude Code, Codex, pi and Cursor
 - Signed releases with a bill of materials ([docs/verify.md](docs/verify.md))
 - Runs on a laptop with Docker (`cairn up`), on a Linux server, or on Kubernetes ([deploy/helm](deploy/helm))
 
-Not yet: a TypeScript SDK, credentials owned by each employee, and spreading workspaces over many servers. [ROADMAP.md](ROADMAP.md) has the order.
+Not yet: a TypeScript SDK and a scheduler spreading workspaces over many servers. [ROADMAP.md](ROADMAP.md) has the order.
 
 ## Security
 
