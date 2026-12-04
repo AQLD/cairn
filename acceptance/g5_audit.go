@@ -242,3 +242,46 @@ func init() {
 		}
 	})
 }
+
+func init() {
+	register("G5.8.5", func(e *Env) {
+		stream := &SyncBuffer{}
+		e.configure = func(c *engine.Config) { c.AuditStream = stream }
+		defer func() { e.configure = nil }()
+		withAuth(e)
+		a, ka := keyClient(e, "agent-a", "write")
+		ws, err := a.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "streamed"})
+		e.Must(err)
+		_, err = a.Run(e.Ctx, ws.ID, "echo", "hello")
+		e.Must(err)
+		e.Must(a.WriteFile(e.Ctx, ws.ID, "note.txt", []byte("x")))
+
+		// every action in the audit is in the stream, the same, in order
+		want := auditOf(e, "")
+		var got []client.Event
+		waitFor(e, "the stream to catch up", 10*time.Second, func() bool {
+			got = got[:0]
+			for _, line := range strings.Split(strings.TrimSpace(stream.String()), "\n") {
+				if line == "" {
+					continue
+				}
+				var ev client.Event
+				e.Must(json.Unmarshal([]byte(line), &ev))
+				got = append(got, ev)
+			}
+			return len(got) >= len(want)
+		})
+		if len(want) < 3 {
+			e.T.Fatalf("audit holds only %d events: nothing to compare", len(want))
+		}
+		for i, w := range want {
+			g := got[i]
+			if g.ID != w.ID || g.Kind != w.Kind || g.Key != w.Key || g.WorkspaceID != w.WorkspaceID || g.Summary != w.Summary {
+				e.T.Fatalf("stream event %d = %+v, audit has %+v", i, g, w)
+			}
+		}
+		if !keyed(got, "exec", ws.ID, ka.ID) {
+			e.T.Fatalf("the stream does not name agent-a's command by its key: %+v", got)
+		}
+	})
+}
