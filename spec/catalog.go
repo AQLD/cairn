@@ -183,6 +183,12 @@ var Catalog = []Scenario{
 					{ID: "G5.10.2", Title: "The public resolvers older engines wrote are replaced on the next start", Proves: "A workspace that got 1.1.1.1 and 8.8.8.8 from an older engine gets the host's resolvers once it starts again.", Milestone: E1, Needs: []Need{NeedNetworkControl, NeedInProcess}},
 					{ID: "G5.10.3", Title: "A resolv.conf the workspace wrote itself is kept", Proves: "Resolvers an agent or template chose are never replaced.", Milestone: E1, Needs: []Need{NeedNetworkControl}},
 				}},
+			{ID: "G5.12", Title: "Each employee's agent acts as that employee", Proves: "A workspace belongs to one of the company's users, named by the company's own ID for them, so the app finds it and only that user's credentials apply to it.", Milestone: E4,
+				Children: []Scenario{
+					{ID: "G5.12.1", Title: "Workspaces carry their user and the app's labels, and are found by them", Proves: "The company's app makes workspaces for two users with labels; each reports its user and labels, and listing by user, by labels or both returns exactly the matching ones; malformed labels are refused.", Milestone: E4, Needs: []Need{NeedInProcess}},
+					{ID: "G5.12.2", Title: "A key bound to a user makes workspaces for that user only", Proves: "An own key created for a user makes workspaces that belong to that user and is refused when it names another; an own key bound to no user cannot name one; an admin key cannot be bound to a user.", Milestone: E4, Needs: []Need{NeedInProcess}},
+					{ID: "G5.12.3", Title: "User and labels survive copies, resumes and engine restarts", Proves: "A copy of a user's save belongs to the same user with the same labels; after a resume and an engine restart the workspace still reports and is found by its user and labels.", Milestone: E4, Needs: []Need{NeedInProcess}},
+				}},
 		},
 	},
 	{

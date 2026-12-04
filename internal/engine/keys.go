@@ -30,7 +30,11 @@ type Key struct {
 	Name  string `json:"name"`
 	Scope string `json:"scope"`
 	// Own keys see and use only the workspaces they made (and their saves).
-	Own       bool       `json:"own,omitempty"`
+	Own bool `json:"own,omitempty"`
+	// User is the company's user an own key acts for: every workspace it
+	// makes belongs to that user (Workspace.User), and it cannot choose
+	// another.
+	User      string     `json:"user,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 	// Quota limits its workspaces' run time together (quota.go).
@@ -52,7 +56,7 @@ func hashToken(token string) string {
 
 // CreateKey makes a key and returns it with its token, the only time the
 // token is ever shown.
-func (e *Engine) CreateKey(ctx context.Context, name, scope string, own bool) (Key, error) {
+func (e *Engine) CreateKey(ctx context.Context, name, scope string, own bool, user string) (Key, error) {
 	switch scope {
 	case ScopeRead, ScopeWrite, ScopeAdmin:
 	default:
@@ -69,7 +73,15 @@ func (e *Engine) CreateKey(ctx context.Context, name, scope string, own bool) (K
 	if own && scope == ScopeAdmin {
 		return Key{}, fmt.Errorf("%w: an admin key manages the whole engine; it cannot be limited to its own workspaces", ErrInvalid)
 	}
-	k := store.APIKey{ID: newID("key"), Name: name, Scope: scope, Hash: hashToken(token), Own: own, CreatedAt: e.cfg.Now()}
+	if user != "" {
+		if !own {
+			return Key{}, fmt.Errorf("%w: only an own key acts for one user; a key that sees every workspace acts for many", ErrInvalid)
+		}
+		if err := validUser(user); err != nil {
+			return Key{}, err
+		}
+	}
+	k := store.APIKey{ID: newID("key"), Name: name, Scope: scope, Hash: hashToken(token), Own: own, User: user, CreatedAt: e.cfg.Now()}
 	if err := e.store.InsertAPIKey(ctx, k); err != nil {
 		return Key{}, err
 	}
@@ -122,7 +134,7 @@ func (e *Engine) Authenticate(ctx context.Context, token string) (Key, error) {
 }
 
 func publicKey(k store.APIKey) Key {
-	out := Key{ID: k.ID, Name: k.Name, Scope: k.Scope, Own: k.Own, CreatedAt: k.CreatedAt}
+	out := Key{ID: k.ID, Name: k.Name, Scope: k.Scope, Own: k.Own, User: k.User, CreatedAt: k.CreatedAt}
 	if k.RunQuota > 0 {
 		out.Quota = &Quota{RunSeconds: k.RunQuota}
 	}
@@ -137,7 +149,8 @@ func publicKey(k store.APIKey) Key {
 type Caller struct {
 	KeyID string
 	Scope string
-	Own   bool // limited to the workspaces this key made
+	Own   bool   // limited to the workspaces this key made
+	User  string // the user an own key acts for, if any
 }
 
 // Mine reports whether a caller may see a workspace with this owner.

@@ -98,7 +98,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusUnauthorized, "unauthorized", "missing, wrong or revoked API token")
 				return
 			}
-			caller = engine.Caller{KeyID: k.ID, Scope: k.Scope, Own: k.Own}
+			caller = engine.Caller{KeyID: k.ID, Scope: k.Scope, Own: k.Own, User: k.User}
 		}
 		if !allowed(caller.Scope, r) {
 			writeError(w, http.StatusForbidden, "forbidden", fmt.Sprintf("this key's scope (%s) does not allow %s %s", caller.Scope, r.Method, r.URL.Path))
@@ -249,16 +249,39 @@ func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if c, ok := engine.CallerOf(r.Context()); ok && c.Own {
-		mine := ws[:0]
-		for _, x := range ws {
-			if c.Mine(x.Owner) {
-				mine = append(mine, x)
+	// ?user=U and ?label=k=v (repeated: all must match) narrow the list
+	q := r.URL.Query()
+	user := q.Get("user")
+	labels := map[string]string{}
+	for _, l := range q["label"] {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok || k == "" {
+			writeError(w, http.StatusBadRequest, "invalid_argument", "label must be key=value")
+			return
+		}
+		labels[k] = v
+	}
+	c, _ := engine.CallerOf(r.Context())
+	keep := ws[:0]
+	for _, x := range ws {
+		if c.Own && !c.Mine(x.Owner) {
+			continue
+		}
+		if user != "" && x.User != user {
+			continue
+		}
+		match := true
+		for k, v := range labels {
+			if got, ok := x.Labels[k]; !ok || got != v {
+				match = false
+				break
 			}
 		}
-		ws = mine
+		if match {
+			keep = append(keep, x)
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"workspaces": ws})
+	writeJSON(w, http.StatusOK, map[string]any{"workspaces": keep})
 }
 
 func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -610,11 +633,12 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Scope string `json:"scope"`
 		Own   bool   `json:"own"`
+		User  string `json:"user"`
 	}
 	if !s.decode(w, r, &req) {
 		return
 	}
-	k, err := s.eng.CreateKey(r.Context(), req.Name, req.Scope, req.Own)
+	k, err := s.eng.CreateKey(r.Context(), req.Name, req.Scope, req.Own, req.User)
 	if err != nil {
 		s.fail(w, err)
 		return

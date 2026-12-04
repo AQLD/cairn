@@ -223,6 +223,10 @@ type Spec struct {
 	Quota *Quota `json:"quota,omitempty"`
 	// Docker: a Docker daemon can run inside (docs/compatibility.md).
 	Docker bool `json:"docker,omitempty"`
+	// User is the company's user the workspace belongs to (its own ID for
+	// them: an email, an employee number); Labels are the app's own tags.
+	User   string            `json:"user,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 // Workspace is what the engine reports about a workspace.
@@ -235,6 +239,8 @@ type Workspace struct {
 	Egress     []string             `json:"egress,omitempty"`
 	Secrets    []string             `json:"secrets,omitempty"`
 	Docker     bool                 `json:"docker,omitempty"`
+	User       string               `json:"user,omitempty"`
+	Labels     map[string]string    `json:"labels,omitempty"`
 	Template   string               `json:"template,omitempty"`
 	SourceSave string               `json:"source_save,omitempty"`
 	BaseSave   string               `json:"base_save,omitempty"` // the save its state comes from: last saved, resumed or copied
@@ -579,6 +585,11 @@ type CreateRequest struct {
 	// (docs/compatibility.md); refused where the runtime cannot keep that
 	// from the host.
 	Docker bool `json:"docker,omitempty"`
+	// User is the company's user the workspace is for (their own ID for
+	// them). A key bound to a user makes workspaces for that user only.
+	User string `json:"user,omitempty"`
+	// Labels are the app's own tags, to find workspaces by (ListWorkspaces).
+	Labels map[string]string `json:"labels,omitempty"`
 	// RequestKey makes the request idempotent: a retry with the same key
 	// returns the workspace the first request created instead of a new one.
 	RequestKey string `json:"-"`
@@ -626,6 +637,9 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 		}
 		req.Network = true
 	}
+	if err := e.decideUser(ctx, &req); err != nil {
+		return nil, err
+	}
 	if req.Docker && !e.cfg.Runtime.Capabilities().Docker {
 		return nil, fmt.Errorf("%w: runtime %s cannot run Docker inside a workspace without giving it the host", ErrUnsupported, e.cfg.Runtime.Name())
 	}
@@ -650,7 +664,7 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 		}
 		templateSize = t.Size
 	}
-	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker}
+	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker, User: req.User, Labels: req.Labels}
 	if len(spec.Secrets) > 0 {
 		spec.Placeholders = map[string]string{}
 		for _, name := range spec.Secrets {
@@ -2564,7 +2578,7 @@ func toWorkspace(w *store.Workspace) (*Workspace, error) {
 		}
 	}
 	return &Workspace{
-		ID: w.ID, Name: w.Name, Owner: w.Owner, State: w.State, Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Secrets: spec.Secrets, Docker: spec.Docker,
+		ID: w.ID, Name: w.Name, Owner: w.Owner, State: w.State, Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Secrets: spec.Secrets, Docker: spec.Docker, User: spec.User, Labels: spec.Labels,
 		Quota: spec.Quota, RunSeconds: w.RunTime.Seconds(),
 		Template: spec.Template, SourceSave: w.SourceSave, BaseSave: w.BaseSave, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}, nil

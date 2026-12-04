@@ -25,6 +25,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,14 +56,14 @@ commands:
   doctor                                  check the engine, agents and project; say how to fix
   run [--no-push] -- COMMAND [ARGS...]    push this project's edits into its workspace, run there
   version                                 print this CLI's version
-  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker]
+  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker] [--user U] [--label K=V...]
                                           create a workspace (from a template)
   secret set NAME --host HOST...          store a secret (value read from stdin; sent only to those hosts)
   secret ls | secret rm NAME              list (never values) or delete secrets
   diagnostics [-o FILE]                   a bundle for bug reports: facts, never workspace contents (admin)
   audit [--since 24h] [--workspace WS] [--key ID] [--kind K] [--last N] [--format table|csv|jsonl]
                                           who did what, across workspaces (admin)
-  key create NAME [--scope read|write|admin] [--own]  an API key for one caller (token shown once)
+  key create NAME [--scope read|write|admin] [--own [--user U]]  an API key for one caller (token shown once)
   key ls | key rm ID                      list or revoke API keys
   shell WORKSPACE [-- COMMAND...]         an interactive terminal in a running workspace
   template warmup NAME [-- COMMAND...]   warm workspaces of NAME arrive with COMMAND already run (none: clear)
@@ -71,7 +72,7 @@ commands:
   template pull NAME IMAGE [--insecure]   build a template from a container image in a registry
                                           (login from CAIRN_REGISTRY_USERNAME / CAIRN_REGISTRY_PASSWORD)
   template ls | template rm NAME          list or delete templates
-  ls                                      list workspaces
+  ls [--user U] [--label K=V...]          list workspaces (of one user, with these labels)
   exec WORKSPACE -- COMMAND [ARGS...]     run a command
   session new WORKSPACE [python|shell]    start a session (an interpreter that keeps its state)
   session run WORKSPACE SESSION [CODE]    run code in it (CODE, or stdin if none)
@@ -197,7 +198,14 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		runQuota := fs.Duration("run-quota", 0, "pause the workspace (work saved) once it has run this long in all, e.g. 2h (0: no limit)")
 		var allow stringList
 		fs.Var(&allow, "allow", "allow outbound traffic only to this name (pypi.org), name suffix (*.github.com) or IPv4 range; repeat it; implies --network")
+		user := fs.String("user", "", "the company's user this workspace is for (your own ID for them)")
+		var labelArgs stringList
+		fs.Var(&labelArgs, "label", "a label key=value to find the workspace by; repeat it")
 		if err := fs.Parse(args); err != nil {
+			return 2, err
+		}
+		labels, err := parseLabels(labelArgs)
+		if err != nil {
 			return 2, err
 		}
 		var quota *client.Quota
@@ -205,21 +213,32 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			quota = &client.Quota{RunSeconds: int64(runQuota.Seconds())}
 		}
 		ws, err := c.CreateWorkspace(ctx, client.CreateWorkspace{Name: *name, Template: *template, Network: *network, Docker: *docker, Egress: allow,
-			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota})
+			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota, User: *user, Labels: labels})
 		if err != nil {
 			return 1, err
 		}
 		fmt.Println(ws.ID)
 
 	case "ls":
-		ws, err := c.ListWorkspaces(ctx)
+		fs := flag.NewFlagSet("ls", flag.ContinueOnError)
+		user := fs.String("user", "", "only this user's workspaces")
+		var labelArgs stringList
+		fs.Var(&labelArgs, "label", "only workspaces with this label key=value; repeat it (all must match)")
+		if err := fs.Parse(args); err != nil {
+			return 2, err
+		}
+		labels, err := parseLabels(labelArgs)
+		if err != nil {
+			return 2, err
+		}
+		ws, err := c.FindWorkspaces(ctx, *user, labels)
 		if err != nil {
 			return 1, err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tSTATE\tCREATED")
+		fmt.Fprintln(tw, "ID\tNAME\tUSER\tSTATE\tCREATED")
 		for _, w := range ws {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", w.ID, w.Name, w.State, w.CreatedAt.Local().Format(time.DateTime))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", w.ID, w.Name, cmp.Or(w.User, "-"), w.State, w.CreatedAt.Local().Format(time.DateTime))
 		}
 		return 0, tw.Flush()
 
@@ -490,14 +509,20 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			fs := flag.NewFlagSet("key create", flag.ContinueOnError)
 			scope := fs.String("scope", "write", "what the key may do: read, write or admin")
 			own := fs.Bool("own", false, "the key sees and uses only the workspaces it makes")
+			user := fs.String("user", "", "with --own: the company's user the key acts for; its workspaces belong to that user")
 			if err := fs.Parse(args[2:]); err != nil {
 				return 2, err
 			}
-			create := c.CreateKey
-			if *own {
-				create = c.CreateOwnKey
+			var k *client.Key
+			var err error
+			switch {
+			case *user != "":
+				k, err = c.CreateUserKey(ctx, args[1], *scope, *user)
+			case *own:
+				k, err = c.CreateOwnKey(ctx, args[1], *scope)
+			default:
+				k, err = c.CreateKey(ctx, args[1], *scope)
 			}
-			k, err := create(ctx, args[1], *scope)
 			if err != nil {
 				return 1, err
 			}
@@ -764,4 +789,20 @@ func splitID(args []string) (string, []string) {
 		}
 	}
 	return "", args
+}
+
+// parseLabels reads repeated key=value flags.
+func parseLabels(args []string) (map[string]string, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	out := map[string]string{}
+	for _, a := range args {
+		k, v, ok := strings.Cut(a, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("--label %q: want key=value", a)
+		}
+		out[k] = v
+	}
+	return out, nil
 }

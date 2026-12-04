@@ -190,6 +190,11 @@ ALTER TABLE workspaces ADD COLUMN run_ns INTEGER NOT NULL DEFAULT 0;
 	`
 ALTER TABLE api_keys ADD COLUMN run_quota_s INTEGER NOT NULL DEFAULT 0;
 `,
+	// 13: the user an own key acts for (the company's own user ID): its
+	// workspaces belong to that user
+	`
+ALTER TABLE api_keys ADD COLUMN user TEXT NOT NULL DEFAULT '';
+`,
 }
 
 const (
@@ -760,16 +765,17 @@ type APIKey struct {
 	Name      string
 	Scope     string
 	Hash      string
-	Own       bool  // may use only the workspaces it made
-	RunQuota  int64 // seconds its workspaces may run together (0: no limit)
+	Own       bool   // may use only the workspaces it made
+	User      string // the user it acts for ("" for none): its workspaces belong to that user
+	RunQuota  int64  // seconds its workspaces may run together (0: no limit)
 	CreatedAt time.Time
 	RevokedAt time.Time // zero while it works
 }
 
 // InsertAPIKey records a new key.
 func (s *Store) InsertAPIKey(ctx context.Context, k APIKey) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys (id, name, scope, hash, own, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		k.ID, k.Name, k.Scope, k.Hash, k.Own, k.CreatedAt.UnixNano())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys (id, name, scope, hash, own, user, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		k.ID, k.Name, k.Scope, k.Hash, k.Own, k.User, k.CreatedAt.UnixNano())
 	return err
 }
 
@@ -846,7 +852,7 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string, at time.Time) error
 }
 
 func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, scope, hash, own, created_at, revoked_at, run_quota_s FROM api_keys `+rest, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, scope, hash, own, user, created_at, revoked_at, run_quota_s FROM api_keys `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -855,7 +861,7 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 	for rows.Next() {
 		var k APIKey
 		var created, revoked int64
-		if err := rows.Scan(&k.ID, &k.Name, &k.Scope, &k.Hash, &k.Own, &created, &revoked, &k.RunQuota); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Scope, &k.Hash, &k.Own, &k.User, &created, &revoked, &k.RunQuota); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.Unix(0, created)
