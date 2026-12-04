@@ -195,6 +195,19 @@ ALTER TABLE api_keys ADD COLUMN run_quota_s INTEGER NOT NULL DEFAULT 0;
 	`
 ALTER TABLE api_keys ADD COLUMN user TEXT NOT NULL DEFAULT '';
 `,
+	// 14: a user's credentials, as references to where the company keeps
+	// them (never values): one per user and name
+	`
+CREATE TABLE credentials (
+	user       TEXT NOT NULL,
+	name       TEXT NOT NULL,
+	hosts      TEXT NOT NULL,
+	ref        TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	PRIMARY KEY (user, name)
+);
+`,
 }
 
 const (
@@ -869,6 +882,84 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 			k.RevokedAt = time.Unix(0, revoked)
 		}
 		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// Credential is one of a user's credentials: where its value is kept (Ref,
+// e.g. k8s://ns/secret/key), never the value, and the hosts it may go to.
+type Credential struct {
+	User      string
+	Name      string
+	Hosts     []string
+	Ref       string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// PutCredential creates or replaces a user's credential.
+func (s *Store) PutCredential(ctx context.Context, c Credential) error {
+	hosts, err := json.Marshal(c.Hosts)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO credentials (user, name, hosts, ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(user, name) DO UPDATE SET hosts = excluded.hosts, ref = excluded.ref, updated_at = excluded.updated_at`,
+		c.User, c.Name, string(hosts), c.Ref, c.CreatedAt.UnixNano(), c.UpdatedAt.UnixNano())
+	return err
+}
+
+// GetCredential returns a user's credential, or ErrNotFound.
+func (s *Store) GetCredential(ctx context.Context, user, name string) (Credential, error) {
+	list, err := s.credentials(ctx, `WHERE user = ? AND name = ?`, user, name)
+	if err != nil {
+		return Credential{}, err
+	}
+	if len(list) == 0 {
+		return Credential{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
+// ListCredentials returns one user's credentials ("" for every user's).
+func (s *Store) ListCredentials(ctx context.Context, user string) ([]Credential, error) {
+	if user == "" {
+		return s.credentials(ctx, `ORDER BY user, name`)
+	}
+	return s.credentials(ctx, `WHERE user = ? ORDER BY name`, user)
+}
+
+// DeleteCredential removes a user's credential; ErrNotFound if there is none.
+func (s *Store) DeleteCredential(ctx context.Context, user, name string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM credentials WHERE user = ? AND name = ?`, user, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) credentials(ctx context.Context, rest string, args ...any) ([]Credential, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT user, name, hosts, ref, created_at, updated_at FROM credentials `+rest, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Credential{}
+	for rows.Next() {
+		var c Credential
+		var hosts string
+		var created, updated int64
+		if err := rows.Scan(&c.User, &c.Name, &hosts, &c.Ref, &created, &updated); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(hosts), &c.Hosts); err != nil {
+			return nil, err
+		}
+		c.CreatedAt, c.UpdatedAt = time.Unix(0, created), time.Unix(0, updated)
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AQLD/cairn/internal/creds"
 	"github.com/AQLD/cairn/internal/disk"
 	"github.com/AQLD/cairn/internal/eventlog"
 	"github.com/AQLD/cairn/internal/failpoint"
@@ -99,6 +100,9 @@ type Config struct {
 	// SecretsKey (32 bytes, kept outside DataDir) seals secret values in the
 	// state store; without it the engine refuses secrets.
 	SecretsKey []byte
+	// Credentials fetches users' credentials from where the company keeps
+	// them (credentials.go); nil: users' credentials are refused.
+	Credentials *creds.Sources
 	// ProxyRoots, if set, replaces the host's roots when workspace proxies
 	// verify upstream servers (tests).
 	ProxyRoots *x509.CertPool
@@ -614,15 +618,16 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 	if req.Limits.DiskMB != 0 && e.diskErr != nil {
 		e.log.Warn("workspace disk size is not enforced", "reason", e.diskErr.Error())
 	}
+	// the user first: which credentials a workspace may use depends on it
+	if err := e.decideUser(ctx, &req); err != nil {
+		return nil, err
+	}
 	if len(req.Secrets) > 0 {
-		if err := e.needSecrets(); err != nil {
-			return nil, err
-		}
 		if !e.cfg.Runtime.Capabilities().NetworkControl {
 			return nil, fmt.Errorf("%w: runtime %s cannot keep secrets out of workspaces (no network control)", ErrUnsupported, e.cfg.Runtime.Name())
 		}
 		for _, name := range req.Secrets {
-			if _, err := e.store.GetSecret(ctx, name); err != nil || !validSecretName(name) {
+			if _, _, err := e.resolveSecret(ctx, req.User, name); err != nil || !validSecretName(name) {
 				return nil, fmt.Errorf("%w: no secret %q", ErrInvalid, name)
 			}
 		}
@@ -636,9 +641,6 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 			return nil, fmt.Errorf("%w: runtime %s cannot limit outbound traffic", ErrUnsupported, e.cfg.Runtime.Name())
 		}
 		req.Network = true
-	}
-	if err := e.decideUser(ctx, &req); err != nil {
-		return nil, err
 	}
 	if req.Docker && !e.cfg.Runtime.Capabilities().Docker {
 		return nil, fmt.Errorf("%w: runtime %s cannot run Docker inside a workspace without giving it the host", ErrUnsupported, e.cfg.Runtime.Name())

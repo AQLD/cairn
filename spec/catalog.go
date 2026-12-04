@@ -189,6 +189,14 @@ var Catalog = []Scenario{
 					{ID: "G5.12.2", Title: "A key bound to a user makes workspaces for that user only", Proves: "An own key created for a user makes workspaces that belong to that user and is refused when it names another; an own key bound to no user cannot name one; an admin key cannot be bound to a user.", Milestone: E4, Needs: []Need{NeedInProcess}},
 					{ID: "G5.12.3", Title: "User and labels survive copies, resumes and engine restarts", Proves: "A copy of a user's save belongs to the same user with the same labels; after a resume and an engine restart the workspace still reports and is found by its user and labels.", Milestone: E4, Needs: []Need{NeedInProcess}},
 				}},
+			{ID: "G5.13", Title: "Each user's agent uses that user's own credentials, kept where the company keeps secrets", Proves: "Credentials belong to the company's user: Cairn stores references to them (Kubernetes Secrets first), the engine's proxy fetches and swaps in the workspace owner's only, and every use is audited.", Milestone: E4,
+				Children: []Scenario{
+					{ID: "G5.13.1", Title: "Each user's workspace sends that user's own token", Proves: "Alice's and Bob's GITHUB_TOKEN live in their own Kubernetes Secrets; each one's workspace holds only a placeholder, and its requests to the allowed host carry that user's token and never the other's.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
+					{ID: "G5.13.2", Title: "Bob's agent cannot use Alice's token", Proves: "Bob's workspace only ever sends Bob's token; a user with no credential of that name (and no shared secret) gets none, a workspace with no user uses nobody's, and Bob's own key cannot make a workspace for Alice.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
+					{ID: "G5.13.3", Title: "Cairn stores references, never values", Proves: "After requests, a quick save and a full save, no file under the engine's data folder (state, workspaces, saves, logs) holds either user's token; the credential is listed by its reference only.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
+					{ID: "G5.13.4", Title: "Changing the Secret changes what the agent sends", Proves: "When a user's Secret changes in Kubernetes, the workspace's next request after the cache time carries the new value, without restarting anything.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
+					{ID: "G5.13.5", Title: "Every use is audited: which credential, whose, from which workspace, to which host", Proves: "Each request carrying a user's credential is in the audit with the user, the credential's name and reference, the workspace and the host, and its line says whose credential it was.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
+				}},
 		},
 	},
 	{

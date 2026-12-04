@@ -858,3 +858,41 @@ func (c *Client) RevokeKey(ctx context.Context, id string) error {
 func (c *Client) Diagnostics(ctx context.Context, w io.Writer) error {
 	return c.doRaw(ctx, http.MethodGet, "/v1/diagnostics", nil, w)
 }
+
+// Credential is one of a user's credentials: where the company keeps it
+// (Ref, e.g. k8s://namespace/secret/key) and the hosts it may go to. Cairn
+// never holds the value.
+type Credential struct {
+	User      string    `json:"user"`
+	Name      string    `json:"name"`
+	Hosts     []string  `json:"hosts"`
+	Ref       string    `json:"ref"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SetCredential records where one of user's credentials is kept (admin). A
+// workspace of that user that names it (CreateWorkspace.Secrets) gets a
+// placeholder; requests to its hosts carry the value, fetched when needed.
+func (c *Client) SetCredential(ctx context.Context, user, name, ref string, hosts []string) (*Credential, error) {
+	var out Credential
+	return &out, c.do(ctx, http.MethodPut, "/v1/credentials/"+url.PathEscape(name),
+		map[string]any{"user": user, "ref": ref, "hosts": hosts}, &out)
+}
+
+// ListCredentials lists one user's credentials ("" for every user's).
+func (c *Client) ListCredentials(ctx context.Context, user string) ([]Credential, error) {
+	var out struct {
+		Credentials []Credential `json:"credentials"`
+	}
+	path := "/v1/credentials"
+	if user != "" {
+		path += "?user=" + url.QueryEscape(user)
+	}
+	return out.Credentials, c.do(ctx, http.MethodGet, path, nil, &out)
+}
+
+// DeleteCredential forgets one of user's credentials.
+func (c *Client) DeleteCredential(ctx context.Context, user, name string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/credentials/"+url.PathEscape(name)+"?user="+url.QueryEscape(user), nil, nil)
+}

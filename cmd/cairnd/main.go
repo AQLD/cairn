@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/AQLD/cairn/internal/api"
+	"github.com/AQLD/cairn/internal/creds"
 	"github.com/AQLD/cairn/internal/engine"
 	"github.com/AQLD/cairn/internal/objstore"
 	"github.com/AQLD/cairn/internal/runtime"
@@ -48,6 +49,7 @@ func run() error {
 	secretsKey := flag.String("secrets-key", os.Getenv("CAIRN_SECRETS_KEY_FILE"), "file holding the 32-byte key that seals secrets (openssl rand -hex 32); keep it outside --data; without it secrets are refused (env CAIRN_SECRETS_KEY_FILE)")
 	tlsKey := flag.String("tls-key", os.Getenv("CAIRN_TLS_KEY"), "private key for --tls-cert (PEM; env CAIRN_TLS_KEY)")
 	retention := flag.Duration("retention", engine.DefaultRetention, "how long deleted saves can be undeleted before they are purged")
+	credTTL := flag.Duration("credentials-ttl", 30*time.Second, "how long a user's credential fetched from its backend is reused; a rotation applies within this")
 	auditLog := flag.String("audit-log", os.Getenv("CAIRN_AUDIT_LOG"), `also write every recorded action, one JSON line each, to this file (appended; rotate with copytruncate) or to "syslog", for a SIEM (env CAIRN_AUDIT_LOG)`)
 	keepSaves := flag.Int("keep-saves", engine.DefaultKeepSaves, "pruning keeps each workspace's newest N saves (0: no count limit)")
 	keepSavesFor := flag.Duration("keep-saves-for", engine.DefaultKeepSavesFor, "pruning keeps saves younger than this (0: no age limit); with both 0, nothing is pruned")
@@ -139,7 +141,15 @@ func run() error {
 		return err
 	}
 	defer closeStream()
-	eng, err := engine.Open(ctx, engine.Config{AuditStream: stream, SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL})
+	// users' credentials: references to Kubernetes Secrets when running in a
+	// cluster (the chart grants the service account read on one namespace)
+	var credSources *creds.Sources
+	if k8s, err := creds.InCluster(); err == nil {
+		credSources = creds.NewSources(*credTTL)
+		credSources.Add("k8s", k8s)
+		log.Info("users' credentials read from Kubernetes Secrets", "api", k8s.API)
+	}
+	eng, err := engine.Open(ctx, engine.Config{Credentials: credSources, AuditStream: stream, SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL})
 	if err != nil {
 		return err
 	}

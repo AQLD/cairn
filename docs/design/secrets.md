@@ -42,6 +42,17 @@ workspace (gVisor)                       engine (host)                      gith
 - Object storage holds saves only, so no secret material reaches the bucket.
 - Revoking or rotating a secret is one API call. Workspaces keep their placeholders, and the next request uses the new value or is refused.
 
+## Users' own credentials, kept where the company keeps secrets
+
+When a company gives each employee an agent, the agent should act as that employee: with their GitHub token, their Jira token, nobody else's. A secret as above belongs to the whole engine; a **credential** belongs to one of the company's users (the user a workspace is for, G5.12), and Cairn never holds its value.
+
+- **A reference, not a value.** `cairn credential set GITHUB_TOKEN --user alice@corp --ref k8s://agents/alice-github/token --host github.com` records where Alice's token is kept and the hosts it may go to. The first backend is Kubernetes Secrets: the engine reads `NAMESPACE/SECRET/KEY` through the cluster API as its own service account, which the Helm chart lets get Secrets in one namespace only. External Secrets Operator can fill that namespace from Vault, AWS Secrets Manager, Azure Key Vault or GCP Secret Manager, so those are covered without Cairn talking to them; a backend that does (`vault://`, `aws-sm://`) plugs in behind the same interface (`internal/creds`).
+- **The same placeholder, the owner's value.** A workspace names the credential like a secret (`cairn create --user alice@corp --secret GITHUB_TOKEN`) and holds a placeholder. On a request to one of its hosts, the proxy looks up the workspace's user, fetches that user's value (kept in memory for a short time, 30 s by default, so a rotation applies within it) and swaps it in. A workspace uses its own user's credentials only; with none of a name it falls back to a shared secret of that name, never to another user's; a workspace with no user uses none. Who a workspace is for is settled when it is made: a key bound to a user can make workspaces for that user only (G5.12.2).
+- **Nothing stored.** The state store keeps the reference and hosts; the value is in the proxy's memory while it is fresh and in the outgoing request, never on disk, in the workspace, its memory or its saves.
+- **Audited.** Every request that carries a user's credential is recorded (`secret_call`) with the user, the credential's name and reference, the workspace and the host, and its line says whose credential it was ("GITHUB_TOKEN of alice@corp"); the audit (`cairn audit`, `/audit`, `--audit-log`) shows them.
+
+Scenarios G5.13.1–5: each user's workspace sends that user's own token; Bob's agent cannot use Alice's; no value is ever in the engine's data folder; changing the Kubernetes Secret changes what is sent; every use is audited.
+
 ## What this does not cover
 
 - **Non-HTTP protocols.** SSH keys, database passwords on raw TCP and SMTP aren't covered. For git, use HTTPS remotes. Databases are a later design: a per-protocol proxy, or short-lived credentials issued per workspace.

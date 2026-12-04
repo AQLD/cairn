@@ -147,7 +147,7 @@ func allowed(scope string, r *http.Request) bool {
 		return true
 	}
 	p := r.URL.Path
-	if strings.HasPrefix(p, "/v1/keys") || strings.HasPrefix(p, "/v1/secrets") || p == "/v1/audit" || p == "/v1/diagnostics" {
+	if strings.HasPrefix(p, "/v1/keys") || strings.HasPrefix(p, "/v1/secrets") || strings.HasPrefix(p, "/v1/credentials") || p == "/v1/audit" || p == "/v1/diagnostics" {
 		return false
 	}
 	// a terminal changes things however it starts (a GET, for the WebSocket)
@@ -209,6 +209,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /v1/secrets/{name}", s.setSecret)
 	s.mux.HandleFunc("GET /v1/secrets", s.listSecrets)
 	s.mux.HandleFunc("DELETE /v1/secrets/{name}", s.deleteSecret)
+	s.mux.HandleFunc("PUT /v1/credentials/{name}", s.setCredential)
+	s.mux.HandleFunc("GET /v1/credentials", s.listCredentials)
+	s.mux.HandleFunc("DELETE /v1/credentials/{name}", s.deleteCredential)
 	s.mux.HandleFunc("GET /v1/audit", s.audit)
 	s.mux.HandleFunc("GET /audit", s.servePage)
 	s.mux.HandleFunc("GET /audit.js", s.servePage)
@@ -617,6 +620,43 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	if err := s.eng.DeleteSecret(r.Context(), r.PathValue("name")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Users' credentials: references to where the company keeps them, never
+// values (admin only). The user is in the body or query: company IDs can hold
+// any character.
+func (s *Server) setCredential(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		User  string   `json:"user"`
+		Ref   string   `json:"ref"`
+		Hosts []string `json:"hosts"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	c, err := s.eng.SetCredential(r.Context(), req.User, r.PathValue("name"), req.Ref, req.Hosts)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
+	list, err := s.eng.ListCredentials(r.Context(), r.URL.Query().Get("user"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"credentials": list})
+}
+
+func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
+	if err := s.eng.DeleteCredential(r.Context(), r.URL.Query().Get("user"), r.PathValue("name")); err != nil {
 		s.fail(w, err)
 		return
 	}

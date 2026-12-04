@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 142 | 2 | 2 |
-| E4 | 68 | 1 | 1 |
+| E4 | 73 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -255,6 +255,12 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.12.1** Workspaces carry their user and the app's labels, and are found by them · E4 · needs in_process
   - ✅ **G5.12.2** A key bound to a user makes workspaces for that user only · E4 · needs in_process
   - ✅ **G5.12.3** User and labels survive copies, resumes and engine restarts · E4 · needs in_process
+- 📂 **G5.13** Each user's agent uses that user's own credentials, kept where the company keeps secrets · E4
+  - ✅ **G5.13.1** Each user's workspace sends that user's own token · E4 · needs network_control, in_process
+  - ✅ **G5.13.2** Bob's agent cannot use Alice's token · E4 · needs network_control, in_process
+  - ✅ **G5.13.3** Cairn stores references, never values · E4 · needs network_control, in_process
+  - ✅ **G5.13.4** Changing the Secret changes what the agent sends · E4 · needs network_control, in_process
+  - ✅ **G5.13.5** Every use is audited: which credential, whose, from which workspace, to which host · E4 · needs network_control, in_process
 
 ## G6 A save is never lost or silently broken
 

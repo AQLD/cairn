@@ -260,7 +260,7 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 		var refused errSecretRefused
 		if errors.As(err, &refused) {
 			p.e.note(context.WithoutCancel(r.Context()), p.ws, "secret_refused",
-				fmt.Sprintf("secret %s refused for %s: not one of its hosts", refused.name, host), nil, map[string]any{"secret": refused.name, "host": host})
+				fmt.Sprintf("secret %s refused for %s: not one of its hosts", refused.name, host), nil, map[string]any{"secret": refused.name, "host": host, "user": p.spec.User})
 			http.Error(w, fmt.Sprintf("cairn proxy: secret %s may not be sent to %s", refused.name, host), http.StatusForbidden)
 			return
 		}
@@ -302,9 +302,27 @@ func (p *proxy) noteCall(r *http.Request, host string, status int, values map[st
 	}
 	sort.Strings(names)
 	path := r.URL.EscapedPath()
+	// which credential each was: the user's own (and where it is kept) or a
+	// shared secret; never a value
+	var used []map[string]string
+	var said []string
+	for _, name := range names {
+		src, _, err := p.e.resolveSecret(context.WithoutCancel(r.Context()), p.spec.User, name)
+		c := map[string]string{"name": name, "kind": "shared"}
+		label := name
+		if err == nil && src.Ref != "" {
+			c["kind"], c["user"], c["ref"] = "user", src.User, src.Ref
+			label = name + " of " + src.User
+		}
+		used = append(used, c)
+		said = append(said, label)
+	}
+	data := map[string]any{"method": r.Method, "host": host, "path": path, "status": status, "secrets": names, "credentials": used}
+	if p.spec.User != "" {
+		data["user"] = p.spec.User
+	}
 	p.e.note(context.WithoutCancel(r.Context()), p.ws, "secret_call",
-		fmt.Sprintf("%s %s%s → %d (with %s)", r.Method, host, path, status, strings.Join(names, ", ")), nil,
-		map[string]any{"method": r.Method, "host": host, "path": path, "status": status, "secrets": names})
+		fmt.Sprintf("%s %s%s → %d (with %s)", r.Method, host, path, status, strings.Join(said, ", ")), nil, data)
 }
 
 type errSecretRefused struct{ name string }
@@ -328,13 +346,17 @@ func (p *proxy) swap(ctx context.Context, h http.Header, host string) (map[strin
 		if !present {
 			continue
 		}
-		value, hosts, err := p.e.secretValue(ctx, name)
+		src, hosts, err := p.e.resolveSecret(ctx, p.spec.User, name)
 		if err != nil {
 			return nil, fmt.Errorf("secret %s: %w", name, err)
 		}
 		eg, err := runtime.ParseEgress(hosts)
 		if err != nil || !hostAllowed(eg, host) {
 			return nil, errSecretRefused{name}
+		}
+		value, err := p.e.credentialValue(ctx, src, name)
+		if err != nil {
+			return nil, fmt.Errorf("secret %s: %w", name, err)
 		}
 		v := string(value)
 		used[v] = ph
