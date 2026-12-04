@@ -132,14 +132,20 @@ func init() {
 		out := sc.String()
 		kept := field(out, "kept=")
 		shell := field(out, "shell=")
-		if !pidRunning(e, ws.ID, shell) || runningCount(e, ws.ID, "sleep 600") == 0 {
-			e.T.Fatal("the shell or its job is not running before the terminal closes: nothing to check")
+		// the shell prints its PID, then starts the job: on a loaded host
+		// that takes a moment
+		deadline := time.Now().Add(10 * time.Second)
+		for !pidRunning(e, ws.ID, shell) || runningCount(e, ws.ID, "sleep 600") == 0 {
+			if time.Now().After(deadline) {
+				e.T.Fatal("the shell or its job is not running before the terminal closes: nothing to check")
+			}
+			time.Sleep(200 * time.Millisecond)
 		}
 		e.Must(t.Close())
 		// closing travels: the API sees the WebSocket end, closes the
 		// terminal's input, cairn-init's client sees it and hangs up, and
 		// process 1 ends the shell's session; on a loaded host that takes a while
-		deadline := time.Now().Add(30 * time.Second)
+		deadline = time.Now().Add(30 * time.Second)
 		for {
 			alive := pidRunning(e, ws.ID, shell)
 			job := runningCount(e, ws.ID, "sleep 600") > 0
