@@ -170,8 +170,8 @@ func (e *Engine) proxyHandler(id string, spec Spec) (http.Handler, error) {
 		return nil, fmt.Errorf("workspace proxy CA: %w", err)
 	}
 	p := &proxy{e: e, ws: id, spec: spec, caCert: cert, caKey: key, leaves: map[string]*tls.Certificate{}}
-	if len(spec.Egress) > 0 {
-		eg, err := runtime.ParseEgress(spec.Egress)
+	if eg := effectiveEgress(spec); len(eg) > 0 {
+		eg, err := runtime.ParseEgress(eg)
 		if err != nil {
 			return nil, err
 		}
@@ -255,6 +255,12 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 	out.RequestURI = ""
 	out.URL.Scheme, out.URL.Host, out.Host = scheme, target, target
 	removeHopHeaders(out.Header)
+	mcp := p.mcpServerFor(scheme, target, r.URL.EscapedPath())
+	if mcp == nil && p.mcpHost(host) && (p.egress == nil || !hostAllowed(*p.egress, host)) {
+		// reachable only for its declared MCP endpoint
+		http.Error(w, "cairn proxy: "+host+" is reachable from this workspace only at its MCP endpoint", http.StatusForbidden)
+		return
+	}
 	values, err := p.swap(r.Context(), out.Header, host)
 	if err != nil {
 		var refused errSecretRefused
@@ -265,6 +271,16 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 			return
 		}
 		http.Error(w, "cairn proxy: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	if mcp != nil {
+		p.mcpForward(w, r, out, mcp, func(req *http.Request) (*http.Response, error) {
+			resp, err := p.e.proxyTransport().RoundTrip(req)
+			if err == nil && len(values) > 0 {
+				p.noteCall(r, host, resp.StatusCode, values)
+			}
+			return resp, err
+		})
 		return
 	}
 	resp, err := p.e.proxyTransport().RoundTrip(out)
@@ -417,7 +433,7 @@ func hostAllowed(eg runtime.Egress, host string) bool {
 
 // refuseHost says why the proxy will not go to host, or "".
 func (p *proxy) refuseHost(host string) string {
-	if p.egress != nil && !hostAllowed(*p.egress, host) {
+	if p.egress != nil && !hostAllowed(*p.egress, host) && !p.mcpHost(host) {
 		return "cairn proxy: " + host + " is not on this workspace's allow-list"
 	}
 	return ""
