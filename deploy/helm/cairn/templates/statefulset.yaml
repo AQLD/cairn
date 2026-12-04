@@ -20,6 +20,9 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- if .Values.credentials.enabled }}
+      serviceAccountName: {{ include "cairn.fullname" . }}
+      {{- end }}
       # Shutdown pauses every workspace (a full save each): give it time.
       terminationGracePeriodSeconds: {{ .Values.pause.gracePeriod }}
       initContainers:

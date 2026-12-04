@@ -56,10 +56,13 @@ commands:
   doctor                                  check the engine, agents and project; say how to fix
   run [--no-push] -- COMMAND [ARGS...]    push this project's edits into its workspace, run there
   version                                 print this CLI's version
-  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker] [--user U] [--label K=V...]
+  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker] [--user U] [--label K=V...] [--secret NAME...]
                                           create a workspace (from a template)
   secret set NAME --host HOST...          store a secret (value read from stdin; sent only to those hosts)
   secret ls | secret rm NAME              list (never values) or delete secrets
+  credential set NAME --user U --ref k8s://NS/SECRET/KEY --host H...
+                                          a user's own credential: where it is kept, never its value (admin)
+  credential ls [--user U] | credential rm NAME --user U
   diagnostics [-o FILE]                   a bundle for bug reports: facts, never workspace contents (admin)
   audit [--since 24h] [--workspace WS] [--key ID] [--kind K] [--last N] [--format table|csv|jsonl]
                                           who did what, across workspaces (admin)
@@ -199,6 +202,8 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		var allow stringList
 		fs.Var(&allow, "allow", "allow outbound traffic only to this name (pypi.org), name suffix (*.github.com) or IPv4 range; repeat it; implies --network")
 		user := fs.String("user", "", "the company's user this workspace is for (your own ID for them)")
+		var secretNames stringList
+		fs.Var(&secretNames, "secret", "a credential or secret the workspace may use, by name (it gets a placeholder, never the value); repeat it")
 		var labelArgs stringList
 		fs.Var(&labelArgs, "label", "a label key=value to find the workspace by; repeat it")
 		if err := fs.Parse(args); err != nil {
@@ -213,7 +218,7 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			quota = &client.Quota{RunSeconds: int64(runQuota.Seconds())}
 		}
 		ws, err := c.CreateWorkspace(ctx, client.CreateWorkspace{Name: *name, Template: *template, Network: *network, Docker: *docker, Egress: allow,
-			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota, User: *user, Labels: labels})
+			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota, User: *user, Labels: labels, Secrets: secretNames})
 		if err != nil {
 			return 1, err
 		}
@@ -440,6 +445,49 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			fmt.Println(w.ID)
 		}
 		fmt.Fprintln(os.Stderr, "cairn: each copy is a whole workspace; `cairn rm ID` the ones you don't keep")
+
+	case "credential":
+		switch {
+		case len(args) >= 2 && args[0] == "set":
+			fs := flag.NewFlagSet("credential set", flag.ContinueOnError)
+			user := fs.String("user", "", "the company's user the credential belongs to")
+			ref := fs.String("ref", "", "where it is kept, e.g. k8s://NAMESPACE/SECRET/KEY")
+			var hosts stringList
+			fs.Var(&hosts, "host", "a host it may be sent to (github.com, *.atlassian.net, an IPv4 range); repeat it")
+			if err := fs.Parse(args[2:]); err != nil {
+				return 2, err
+			}
+			cr, err := c.SetCredential(ctx, *user, args[1], *ref, hosts)
+			if err != nil {
+				return 1, err
+			}
+			fmt.Printf("%s of %s: %s, for %s\n", cr.Name, cr.User, cr.Ref, strings.Join(cr.Hosts, ", "))
+		case len(args) >= 1 && args[0] == "ls":
+			fs := flag.NewFlagSet("credential ls", flag.ContinueOnError)
+			user := fs.String("user", "", "only this user's")
+			if err := fs.Parse(args[1:]); err != nil {
+				return 2, err
+			}
+			list, err := c.ListCredentials(ctx, *user)
+			if err != nil {
+				return 1, err
+			}
+			tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+			fmt.Fprintln(tw, "USER\tNAME\tREF\tHOSTS")
+			for _, cr := range list {
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", cr.User, cr.Name, cr.Ref, strings.Join(cr.Hosts, ","))
+			}
+			return 0, tw.Flush()
+		case len(args) >= 2 && args[0] == "rm":
+			fs := flag.NewFlagSet("credential rm", flag.ContinueOnError)
+			user := fs.String("user", "", "the user whose credential it is")
+			if err := fs.Parse(args[2:]); err != nil {
+				return 2, err
+			}
+			return 0, c.DeleteCredential(ctx, *user, args[1])
+		default:
+			return 2, errors.New("usage: cairn credential set NAME --user U --ref k8s://NS/SECRET/KEY --host HOST... | credential ls [--user U] | credential rm NAME --user U")
+		}
 
 	case "secret":
 		switch {
