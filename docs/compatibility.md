@@ -14,6 +14,14 @@ Tools that write a temporary file in `/tmp` and then rename it into place elsewh
 
 **What to do:** create temporary files next to their destination (`tempfile.NamedTemporaryFile(dir=dest_dir)`), or use a move that handles `EXDEV`.
 
+### The workspace's own hostname does not resolve
+
+`localhost` resolves in every workspace: images exported from Docker carry no `/etc/hosts`, so Cairn writes one listing `localhost` when the workspace has none (a hosts file the workspace wrote is left alone). The workspace's own hostname (`hostname`, the workspace ID) is not listed: the file is part of the workspace's files, and a copy, which has its own hostname, must restore exactly the files of its save.
+
+A few tools look up their own hostname at start (some Java and Hadoop setups, `hostname -f`) and fail with "Name or service not known".
+
+**What to do:** point them at `localhost`, or add the name yourself (`echo "127.0.1.1 $(hostname)" >> /etc/hosts`); once the workspace has written the file, Cairn leaves it alone.
+
 ### Connections to the outside do not survive a move
 
 A full save keeps processes and their connections inside the workspace (loopback TCP, Unix sockets). Connections to hosts outside the workspace are not: they can fail when a full save is resumed, and always do when it resumes on another server or is copied (a copy has a new IP address, and the remote side has moved on).

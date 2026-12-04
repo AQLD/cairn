@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -876,6 +877,42 @@ func (r *Runsc) writeResolvConf(spec Spec) error {
 	return os.WriteFile(rc, []byte(b.String()), 0o644)
 }
 
+// hostsMark starts the /etc/hosts the engine writes into a workspace that has
+// none; from then on the file is the workspace's, like any other.
+const hostsMark = "# written by cairn: localhost (rewritten on every start)\n"
+
+// writeHosts gives a workspace without an /etc/hosts (images exported from
+// Docker carry none: Docker adds one when a container starts) localhost,
+// network on or off, so programs reach their own servers at localhost. Only
+// localhost: the file is part of the workspace's files, and a copy (which
+// has its own hostname) must restore exactly the files of its save, so the
+// workspace's own hostname is not listed (docs/compatibility.md). Through
+// os.Root: the workspace may have made /etc or the file a link to somewhere
+// on the host.
+func writeHosts(spec Spec) error {
+	root, err := os.OpenRoot(spec.RootDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	const name = "etc/hosts"
+	data, err := root.ReadFile(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil // unreadable (a link out of the root, a directory): leave it alone
+	}
+	if err == nil && len(bytes.TrimSpace(data)) > 0 {
+		// ours exactly, or the workspace's own (written, or ours with lines
+		// added: never undo them)
+		return nil
+	}
+	want := hostsMark + "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n"
+	if err := root.MkdirAll("etc", 0o755); err != nil {
+		return err
+	}
+	_ = root.Remove(name) // replace, never write through, whatever is there
+	return root.WriteFile(name, []byte(want), 0o644)
+}
+
 // writeBundle writes the OCI config for a workspace. Written fresh before every
 // start and restore so limit changes and path moves (a copy) take effect.
 func (r *Runsc) writeBundle(spec Spec) error {
@@ -883,6 +920,9 @@ func (r *Runsc) writeBundle(spec Spec) error {
 		if err := r.writeResolvConf(spec); err != nil {
 			return err
 		}
+	}
+	if err := writeHosts(spec); err != nil {
+		return err
 	}
 	dir := bundleDir(spec)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 142 | 2 | 2 |
+| E3 | 145 | 2 | 2 |
 | E4 | 77 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -145,6 +145,10 @@ Work done in a workspace is still there, exactly as it was, after a save and res
   - ✅ **G1.16.2** A running container survives a full save · E3 · needs docker_tools, full_save, persistent_processes
   - ✅ **G1.16.3** Without Docker on, a workspace cannot run a Docker daemon · E3 · needs docker_tools, isolation, persistent_processes
   - ✅ **G1.16.4** A runtime that cannot contain Docker refuses it · E3
+- 📂 **G1.17** Programs reach their own servers at localhost · E3
+  - ✅ **G1.17.1** localhost resolves, and a server is reached there, network on or off · E3 · needs isolation
+  - ✅ **G1.17.2** A copy resolves localhost too, with the same hosts file · E3 · needs isolation, full_save
+  - ✅ **G1.17.3** A hosts file the workspace wrote or added to is kept · E3 · needs isolation
 - ✅ **G1.11** Files in /tmp are kept like any other file · E1 · needs isolation, in_process
 - 📂 **G1.7** Golden workloads save and resume correctly · E0 · needs full_save
   - ✅ **G1.7.1** Python script with open files · E0 · needs full_save

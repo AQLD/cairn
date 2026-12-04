@@ -47,6 +47,12 @@ var Catalog = []Scenario{
 					{ID: "G1.16.3", Title: "Without Docker on, a workspace cannot run a Docker daemon", Proves: "From the same template but created without Docker, dockerd does not come up, and the workspace has Docker's default capabilities (no CAP_SYS_ADMIN).", Milestone: E3, Needs: []Need{NeedDockerTools, NeedIsolation, NeedPersistent}},
 					{ID: "G1.16.4", Title: "A runtime that cannot contain Docker refuses it", Proves: "Where the runtime cannot keep a Docker daemon's powers from the host (the host runtime), creating a workspace with Docker on fails with unsupported_by_runtime.", Milestone: E3},
 				}},
+			{ID: "G1.17", Title: "Programs reach their own servers at localhost", Proves: "A workspace resolves localhost like any Linux machine, network on or off, though images exported from Docker carry no /etc/hosts; a hosts file the workspace wrote is never replaced.", Milestone: E3,
+				Children: []Scenario{
+					{ID: "G1.17.1", Title: "localhost resolves, and a server is reached there, network on or off", Proves: "localhost resolves to 127.0.0.1 and a server bound there answers at http://localhost, with the network off and on.", Milestone: E3, Needs: []Need{NeedIsolation}},
+					{ID: "G1.17.2", Title: "A copy resolves localhost too, with the same hosts file", Proves: "A copy of a full save resolves localhost, and its /etc/hosts is exactly the source's: the file the engine writes is the same in every workspace, so copies restore their save's files exactly.", Milestone: E3, Needs: []Need{NeedIsolation, NeedFullSave}},
+					{ID: "G1.17.3", Title: "A hosts file the workspace wrote or added to is kept", Proves: "After the workspace writes its own /etc/hosts, or adds a line to the one the engine wrote, a restart leaves it exactly as it was.", Milestone: E3, Needs: []Need{NeedIsolation}},
+				}},
 			{ID: "G1.11", Title: "Files in /tmp are kept like any other file", Proves: "Scratch files agents leave in /tmp are in quick saves and survive an engine restart.", Milestone: E1, Needs: []Need{NeedIsolation, NeedInProcess}},
 			{ID: "G1.7", Title: "Golden workloads save and resume correctly", Proves: "Saves work for real agent work, not toy programs.", Milestone: E0, Needs: []Need{NeedFullSave},
 				Children: []Scenario{
