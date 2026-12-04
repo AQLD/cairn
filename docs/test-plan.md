@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 142 | 2 | 2 |
-| E4 | 73 | 1 | 1 |
+| E4 | 77 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -251,6 +251,11 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.10.1** A workspace whose template names no resolver uses the host's · E1 · needs network_control, in_process
   - ✅ **G5.10.2** The public resolvers older engines wrote are replaced on the next start · E1 · needs network_control, in_process
   - ✅ **G5.10.3** A resolv.conf the workspace wrote itself is kept · E1 · needs network_control
+- 📂 **G5.11** A workspace reaches only the MCP servers and tools it was given, and every call is on record · E4
+  - ✅ **G5.11.1** An allowed tool call reaches the server with the owner's credential and is recorded · E4 · needs network_control, in_process
+  - ✅ **G5.11.2** A tool off the list is refused and never reaches the server · E4 · needs network_control, in_process
+  - ✅ **G5.11.3** tools/list shows only the allowed tools · E4 · needs network_control, in_process
+  - ✅ **G5.11.4** Undeclared servers, and declared ones around the proxy, are unreachable · E4 · needs network_control, in_process
 - 📂 **G5.12** Each employee's agent acts as that employee · E4
   - ✅ **G5.12.1** Workspaces carry their user and the app's labels, and are found by them · E4 · needs in_process
   - ✅ **G5.12.2** A key bound to a user makes workspaces for that user only · E4 · needs in_process

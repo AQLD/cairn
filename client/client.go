@@ -157,6 +157,9 @@ type CreateWorkspace struct {
 	User string `json:"user,omitempty"`
 	// Labels are the app's own tags, to find workspaces by.
 	Labels map[string]string `json:"labels,omitempty"`
+	// MCP servers the workspace may use and the tools it may call on each;
+	// declaring any limits its network to its allow-list plus these servers.
+	MCP []MCPServer `json:"mcp,omitempty"`
 	// Quota limits how long it may run; reaching it pauses the workspace
 	// (its work saved) until the quota is raised (SetQuota).
 	Quota *Quota `json:"quota,omitempty"`
@@ -198,6 +201,7 @@ type Workspace struct {
 	Docker     bool              `json:"docker,omitempty"`  // a Docker daemon can run inside
 	User       string            `json:"user,omitempty"`    // the company's user it belongs to
 	Labels     map[string]string `json:"labels,omitempty"`  // the app's own tags
+	MCP        []MCPServer       `json:"mcp,omitempty"`     // MCP servers it may use
 	Owner      string            `json:"owner,omitempty"`   // the API key that made it, if any
 	Quota      *Quota            `json:"quota,omitempty"`
 	RunSeconds float64           `json:"run_seconds"` // how long its sandbox has run
@@ -895,4 +899,14 @@ func (c *Client) ListCredentials(ctx context.Context, user string) ([]Credential
 // DeleteCredential forgets one of user's credentials.
 func (c *Client) DeleteCredential(ctx context.Context, user, name string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/credentials/"+url.PathEscape(name)+"?user="+url.QueryEscape(user), nil, nil)
+}
+
+// MCPServer is an MCP server a workspace may use: its endpoint, the tools it
+// may call (["*"] for all; every call is recorded either way) and the
+// credential or secret its requests carry, if any.
+type MCPServer struct {
+	Name   string   `json:"name"`
+	URL    string   `json:"url"`
+	Tools  []string `json:"tools"`
+	Secret string   `json:"secret,omitempty"`
 }

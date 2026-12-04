@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	goruntime "runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -231,6 +232,8 @@ type Spec struct {
 	// them: an email, an employee number); Labels are the app's own tags.
 	User   string            `json:"user,omitempty"`
 	Labels map[string]string `json:"labels,omitempty"`
+	// MCP servers it may use, and their tools (mcpgateway.go).
+	MCP []MCPServer `json:"mcp,omitempty"`
 }
 
 // Workspace is what the engine reports about a workspace.
@@ -245,6 +248,7 @@ type Workspace struct {
 	Docker     bool                 `json:"docker,omitempty"`
 	User       string               `json:"user,omitempty"`
 	Labels     map[string]string    `json:"labels,omitempty"`
+	MCP        []MCPServer          `json:"mcp,omitempty"`
 	Template   string               `json:"template,omitempty"`
 	SourceSave string               `json:"source_save,omitempty"`
 	BaseSave   string               `json:"base_save,omitempty"` // the save its state comes from: last saved, resumed or copied
@@ -594,6 +598,11 @@ type CreateRequest struct {
 	User string `json:"user,omitempty"`
 	// Labels are the app's own tags, to find workspaces by (ListWorkspaces).
 	Labels map[string]string `json:"labels,omitempty"`
+	// MCP servers the workspace may use, and the tools it may call on each
+	// (docs/design/mcp-gateway.md). Declaring any switches the network on and
+	// limits it to the allow-list (Egress) plus these servers, reached
+	// through the engine's proxy only.
+	MCP []MCPServer `json:"mcp,omitempty"`
 	// RequestKey makes the request idempotent: a retry with the same key
 	// returns the workspace the first request created instead of a new one.
 	RequestKey string `json:"-"`
@@ -621,6 +630,20 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 	// the user first: which credentials a workspace may use depends on it
 	if err := e.decideUser(ctx, &req); err != nil {
 		return nil, err
+	}
+	if len(req.MCP) > 0 {
+		if err := validateMCP(req.MCP); err != nil {
+			return nil, err
+		}
+		if !e.cfg.Runtime.Capabilities().NetworkControl {
+			return nil, fmt.Errorf("%w: runtime %s cannot limit a workspace to its MCP servers (no network control)", ErrUnsupported, e.cfg.Runtime.Name())
+		}
+		for _, s := range req.MCP {
+			if s.Secret != "" && !slices.Contains(req.Secrets, s.Secret) {
+				req.Secrets = append(req.Secrets, s.Secret)
+			}
+		}
+		req.Network = true
 	}
 	if len(req.Secrets) > 0 {
 		if !e.cfg.Runtime.Capabilities().NetworkControl {
@@ -666,7 +689,7 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 		}
 		templateSize = t.Size
 	}
-	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker, User: req.User, Labels: req.Labels}
+	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker, User: req.User, Labels: req.Labels, MCP: req.MCP}
 	if len(spec.Secrets) > 0 {
 		spec.Placeholders = map[string]string{}
 		for _, name := range spec.Secrets {
@@ -2520,8 +2543,8 @@ func (e *Engine) runtimeSpec(w *store.Workspace) (runtime.Spec, error) {
 			return runtime.Spec{}, err
 		}
 	}
-	rs := runtime.Spec{ID: w.ID, Hostname: w.ID, RootDir: e.rootDir(w.ID), Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Docker: spec.Docker}
-	if len(spec.Secrets) > 0 {
+	rs := runtime.Spec{ID: w.ID, Hostname: w.ID, RootDir: e.rootDir(w.ID), Limits: spec.Limits, Network: spec.Network, Egress: effectiveEgress(spec), Docker: spec.Docker}
+	if len(spec.Secrets) > 0 || len(spec.MCP) > 0 {
 		h, err := e.proxyHandler(w.ID, spec)
 		if err != nil {
 			return runtime.Spec{}, err
@@ -2580,7 +2603,7 @@ func toWorkspace(w *store.Workspace) (*Workspace, error) {
 		}
 	}
 	return &Workspace{
-		ID: w.ID, Name: w.Name, Owner: w.Owner, State: w.State, Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Secrets: spec.Secrets, Docker: spec.Docker, User: spec.User, Labels: spec.Labels,
+		ID: w.ID, Name: w.Name, Owner: w.Owner, State: w.State, Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Secrets: spec.Secrets, Docker: spec.Docker, User: spec.User, Labels: spec.Labels, MCP: spec.MCP,
 		Quota: spec.Quota, RunSeconds: w.RunTime.Seconds(),
 		Template: spec.Template, SourceSave: w.SourceSave, BaseSave: w.BaseSave, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}, nil
@@ -2601,4 +2624,14 @@ func newID(prefix string) string {
 		panic(err) // crypto/rand never fails on supported platforms
 	}
 	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+// effectiveEgress is the allow-list a workspace runs with: its own, or for a
+// workspace with MCP servers and no allow-list, one that matches nothing, so
+// that only the declared servers (through the proxy) are reachable.
+func effectiveEgress(spec Spec) []string {
+	if len(spec.MCP) > 0 && len(spec.Egress) == 0 {
+		return []string{mcpNone}
+	}
+	return spec.Egress
 }

@@ -56,7 +56,7 @@ commands:
   doctor                                  check the engine, agents and project; say how to fix
   run [--no-push] -- COMMAND [ARGS...]    push this project's edits into its workspace, run there
   version                                 print this CLI's version
-  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker] [--user U] [--label K=V...] [--secret NAME...]
+  create [--name NAME] [--template T] [--network | --allow NAME...] [--memory MB] [--disk MB] [--cpus N] [--docker] [--user U] [--label K=V...] [--secret NAME...] [--mcp NAME=URL --mcp-tools NAME:T1,T2 [--mcp-secret NAME:CRED]]
                                           create a workspace (from a template)
   secret set NAME --host HOST...          store a secret (value read from stdin; sent only to those hosts)
   secret ls | secret rm NAME              list (never values) or delete secrets
@@ -204,6 +204,10 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		user := fs.String("user", "", "the company's user this workspace is for (your own ID for them)")
 		var secretNames stringList
 		fs.Var(&secretNames, "secret", "a credential or secret the workspace may use, by name (it gets a placeholder, never the value); repeat it")
+		var mcpURLs, mcpTools, mcpSecrets stringList
+		fs.Var(&mcpURLs, "mcp", "an MCP server it may use, NAME=URL; repeat it")
+		fs.Var(&mcpTools, "mcp-tools", "the tools it may call on one, NAME:tool1,tool2 (NAME:* for all)")
+		fs.Var(&mcpSecrets, "mcp-secret", "the credential its requests carry, NAME:CREDENTIAL")
 		var labelArgs stringList
 		fs.Var(&labelArgs, "label", "a label key=value to find the workspace by; repeat it")
 		if err := fs.Parse(args); err != nil {
@@ -213,12 +217,16 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		if err != nil {
 			return 2, err
 		}
+		mcp, err := parseMCP(mcpURLs, mcpTools, mcpSecrets)
+		if err != nil {
+			return 2, err
+		}
 		var quota *client.Quota
 		if *runQuota > 0 {
 			quota = &client.Quota{RunSeconds: int64(runQuota.Seconds())}
 		}
 		ws, err := c.CreateWorkspace(ctx, client.CreateWorkspace{Name: *name, Template: *template, Network: *network, Docker: *docker, Egress: allow,
-			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota, User: *user, Labels: labels, Secrets: secretNames})
+			Limits: client.Limits{MemoryMB: *memory, DiskMB: *disk, CPUs: *cpus}, Quota: quota, User: *user, Labels: labels, Secrets: secretNames, MCP: mcp})
 		if err != nil {
 			return 1, err
 		}
@@ -851,6 +859,38 @@ func parseLabels(args []string) (map[string]string, error) {
 			return nil, fmt.Errorf("--label %q: want key=value", a)
 		}
 		out[k] = v
+	}
+	return out, nil
+}
+
+// parseMCP reads --mcp NAME=URL, --mcp-tools NAME:t1,t2 and --mcp-secret
+// NAME:CREDENTIAL into server declarations.
+func parseMCP(urls, tools, secrets []string) ([]client.MCPServer, error) {
+	var out []client.MCPServer
+	idx := map[string]int{}
+	for _, u := range urls {
+		name, url, ok := strings.Cut(u, "=")
+		if !ok || name == "" || url == "" {
+			return nil, fmt.Errorf("--mcp %q: want NAME=URL", u)
+		}
+		idx[name] = len(out)
+		out = append(out, client.MCPServer{Name: name, URL: url})
+	}
+	for _, t := range tools {
+		name, list, ok := strings.Cut(t, ":")
+		i, known := idx[name]
+		if !ok || !known {
+			return nil, fmt.Errorf("--mcp-tools %q: want NAME:tool1,tool2 for a server given with --mcp", t)
+		}
+		out[i].Tools = append(out[i].Tools, strings.Split(list, ",")...)
+	}
+	for _, s := range secrets {
+		name, cred, ok := strings.Cut(s, ":")
+		i, known := idx[name]
+		if !ok || !known {
+			return nil, fmt.Errorf("--mcp-secret %q: want NAME:CREDENTIAL for a server given with --mcp", s)
+		}
+		out[i].Secret = cred
 	}
 	return out, nil
 }

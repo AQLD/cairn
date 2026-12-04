@@ -74,7 +74,60 @@ type secretWorld struct {
 	logs     map[string]string // address → file of the headers it received
 	hostOnly string            // an HTTPS server on the host's loopback, trusted by the proxy
 	repo     string            // a bare git repository the servers share, if any
+	mcpLogs  map[string]string // address → file of the MCP calls its server on :9443 received
 }
+
+// mcpTestServer is a small MCP server (streamable HTTP, JSON-RPC over POST)
+// with three tools. It writes each tools/call it receives to a log: the
+// tool and the SHA-256 of the Authorization header that came with it.
+// A request with "Accept: text/event-stream" only gets its answer as an
+// event stream.
+const mcpTestServer = `
+import hashlib, http.server, json, ssl, sys
+cert, key, ip, log = sys.argv[1:5]
+TOOLS = [{"name": n, "description": n, "inputSchema": {"type": "object"}} for n in ("search_tickets", "get_ticket", "delete_project")]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        msgs = body if isinstance(body, list) else [body]
+        out = []
+        for m in msgs:
+            if "id" not in m:
+                continue
+            meth = m.get("method")
+            if meth == "initialize":
+                res = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "test", "version": "1"}}
+            elif meth == "tools/list":
+                res = {"tools": TOOLS}
+            elif meth == "tools/call":
+                name = m["params"]["name"]
+                auth = hashlib.sha256(self.headers.get("Authorization", "").encode()).hexdigest()
+                with open(log, "a") as f:
+                    f.write(name + " " + auth + "\n")
+                res = {"content": [{"type": "text", "text": "called " + name}]}
+            else:
+                res = {}
+            out.append({"jsonrpc": "2.0", "id": m["id"], "result": res})
+        if not out:
+            self.send_response(202); self.end_headers(); return
+        data = json.dumps(out if isinstance(body, list) else out[0]).encode()
+        if self.headers.get("Accept") == "text/event-stream":
+            data = b"event: message\ndata: " + data + b"\n\n"
+            ctype = "text/event-stream"
+        else:
+            ctype = "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+srv = http.server.ThreadingHTTPServer((ip, 9443), H)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(cert, key)
+srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+srv.serve_forever()
+`
 
 // makeBareRepo makes a bare repository with one commit, ready for git's
 // dumb HTTP protocol.
@@ -115,7 +168,9 @@ func newSecretWorldRepo(e *Env, value string) *secretWorld {
 	ca.issueFor(e, certFile, keyFile, world.allowedIP, world.otherIP)
 	script := filepath.Join(dir, "echo.py")
 	e.Must(os.WriteFile(script, []byte(tlsEchoServer), 0o644))
-	sw := &secretWorld{egressNet: world, logs: map[string]string{}}
+	sw := &secretWorld{egressNet: world, logs: map[string]string{}, mcpLogs: map[string]string{}}
+	mcpScript := filepath.Join(dir, "mcp.py")
+	e.Must(os.WriteFile(mcpScript, []byte(mcpTestServer), 0o644))
 	if value != "" {
 		sw.repo = makeBareRepo(e, dir)
 	}
@@ -141,13 +196,19 @@ func newSecretWorldRepo(e *Env, value string) *secretWorld {
 		srv := exec.Command("ip", args...)
 		e.Must(srv.Start())
 		e.T.Cleanup(func() { _ = srv.Process.Kill(); _ = srv.Wait() })
+		mlog := filepath.Join(dir, ip+".mcp.log")
+		e.Must(os.WriteFile(mlog, nil, 0o644))
+		sw.mcpLogs[ip] = mlog
+		msrv := exec.Command("ip", "netns", "exec", world.ns, "python3", mcpScript, certFile, keyFile, ip, mlog)
+		e.Must(msrv.Start())
+		e.T.Cleanup(func() { _ = msrv.Process.Kill(); _ = msrv.Wait() })
 	}
 	// a plain server on 443 too, to prove a direct connection gets nowhere
 	plain := exec.Command("ip", "netns", "exec", world.ns, "python3", "-m", "http.server", "443", "--bind", world.otherIP)
 	e.Must(plain.Start())
 	e.T.Cleanup(func() { _ = plain.Process.Kill(); _ = plain.Wait() })
 	deadline := time.Now().Add(10 * time.Second)
-	for _, addr := range []string{world.allowedIP + ":8443", world.otherIP + ":8443", world.otherIP + ":443"} {
+	for _, addr := range []string{world.allowedIP + ":8443", world.otherIP + ":8443", world.otherIP + ":443", world.allowedIP + ":9443", world.otherIP + ":9443"} {
 		for {
 			c, err := net.DialTimeout("tcp", addr, time.Second)
 			if err == nil {
