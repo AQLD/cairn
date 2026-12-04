@@ -71,7 +71,7 @@ type Server struct {
 }
 
 // New returns the API handler. If token is set, every request except /healthz
-// must carry "Authorization: Bearer <token>".
+// and the audit page's static files must carry "Authorization: Bearer <token>".
 func New(eng *engine.Engine, log *slog.Logger, token string) *Server {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -89,7 +89,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 // API key (its scope), and refuses what the caller may not do. Without a
 // token the engine is open (localhost only, see cairnd).
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
-	if s.token != "" && r.URL.Path != "/healthz" {
+	if _, page := auditPagePaths[r.URL.Path]; s.token != "" && r.URL.Path != "/healthz" && !page {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		caller := engine.Caller{Scope: engine.ScopeAdmin}
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
@@ -210,6 +210,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/secrets", s.listSecrets)
 	s.mux.HandleFunc("DELETE /v1/secrets/{name}", s.deleteSecret)
 	s.mux.HandleFunc("GET /v1/audit", s.audit)
+	s.mux.HandleFunc("GET /audit", s.servePage)
+	s.mux.HandleFunc("GET /audit.js", s.servePage)
 	s.mux.HandleFunc("GET /v1/diagnostics", s.diagnostics)
 	s.mux.HandleFunc("POST /v1/keys", s.createKey)
 	s.mux.HandleFunc("GET /v1/keys", s.listKeys)

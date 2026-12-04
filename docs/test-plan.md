@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 138 | 2 | 2 |
-| E4 | 64 | 1 | 1 |
+| E4 | 65 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -231,6 +231,7 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.8.3** The record outlives restarts and deleted workspaces · E4 · needs in_process
   - ✅ **G5.8.4** An operator reads a day's actions by time, workspace and key, as a table, CSV or JSON lines · E4 · needs in_process
   - ✅ **G5.8.5** Every recorded action is also streamed for a SIEM · E4 · needs in_process
+  - ✅ **G5.8.6** A security lead reads the audit in a browser · E4 · needs in_process
 - 📂 **G5.9** Secrets reach a workspace without landing on its disk or in its saves · E4 · needs network_control
   - ✅ **G5.9.1** A secret bound to a host is used on requests to it · E4 · needs network_control, in_process
   - ✅ **G5.9.2** No save or copy contains a secret's value · E4 · needs network_control, in_process

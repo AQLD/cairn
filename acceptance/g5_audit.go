@@ -3,6 +3,8 @@ package acceptance
 import (
 	"encoding/csv"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -283,5 +285,71 @@ func init() {
 		if !keyed(got, "exec", ws.ID, ka.ID) {
 			e.T.Fatalf("the stream does not name agent-a's command by its key: %+v", got)
 		}
+	})
+}
+
+func init() {
+	register("G5.8.6", func(e *Env) {
+		withAuth(e)
+		a, _ := keyClient(e, "agent-a", "write")
+		ws, err := a.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "audited"})
+		e.Must(err)
+		_, err = a.Run(e.Ctx, ws.ID, "echo", "secret-looking-output")
+		e.Must(err)
+		url, _ := e.endpoint()
+		get := func(path, token string) (*http.Response, string) {
+			e.T.Helper()
+			req, err := http.NewRequestWithContext(e.Ctx, http.MethodGet, url+path, nil)
+			e.Must(err)
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			res, err := http.DefaultClient.Do(req)
+			e.Must(err)
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+
+		// the page and its script load without a token and hold no data
+		page, html := get("/audit", "")
+		Equal(e, "the page's status", page.StatusCode, http.StatusOK)
+		if !strings.HasPrefix(page.Header.Get("Content-Type"), "text/html") || !strings.Contains(html, "audit.js") {
+			e.T.Fatalf("/audit is not the audit page: %s %q", page.Header.Get("Content-Type"), html[:min(len(html), 200)])
+		}
+		js, script := get("/audit.js", "")
+		Equal(e, "the script's status", js.StatusCode, http.StatusOK)
+		for _, body := range []string{html, script} {
+			if strings.Contains(body, ws.ID) || strings.Contains(body, "secret-looking-output") {
+				e.T.Fatal("the audit page carries audit data without a token")
+			}
+		}
+		// values are shown as text, never as markup, and only this engine's script runs
+		if strings.Contains(script, "innerHTML") || strings.Contains(script, "insertAdjacentHTML") || !strings.Contains(script, "textContent") {
+			e.T.Fatal("the audit script writes values as HTML")
+		}
+		csp := page.Header.Get("Content-Security-Policy")
+		for _, want := range []string{"script-src 'self'", "frame-ancestors 'none'", "connect-src 'self'"} {
+			if !strings.Contains(csp, want) {
+				e.T.Fatalf("the page's Content-Security-Policy %q lacks %s", csp, want)
+			}
+		}
+		Equal(e, "nosniff", page.Header.Get("X-Content-Type-Options"), "nosniff")
+
+		// the data behind it still needs an admin
+		res, _ := get("/v1/audit", "")
+		Equal(e, "the audit without a token", res.StatusCode, http.StatusUnauthorized)
+		_, k := keyClient(e, "reader", "write")
+		res, _ = get("/v1/audit", k.Token)
+		Equal(e, "the audit with a write key", res.StatusCode, http.StatusForbidden)
+		_, adm := keyClient(e, "ops", "admin")
+		res, body := get("/v1/audit?since=1h&workspace="+ws.ID, adm.Token)
+		Equal(e, "the audit with an admin key", res.StatusCode, http.StatusOK)
+		if !strings.Contains(body, "secret-looking-output") {
+			e.T.Fatalf("the admin's audit lacks the command: %s", body)
+		}
+		// nothing else opened up without a token
+		res, _ = get("/v1/workspaces", "")
+		Equal(e, "workspaces without a token", res.StatusCode, http.StatusUnauthorized)
 	})
 }
