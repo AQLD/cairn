@@ -61,15 +61,24 @@ const processList = `for p in /proc/[0-9]*; do tr '\0' ' ' < $p/cmdline 2>/dev/n
 
 // running reads a counter twice and fails unless it is still advancing: the
 // last value written before a save is no proof the process came back.
+// running checks that the counter process is alive and counting, and
+// returns its state. Right after a restore, on a loaded host, the process
+// can take a while to be scheduled again, so it waits up to 10 s for the
+// count to move; a process that is gone or frozen never moves.
 func running(e *Env, ws string) counterState {
 	e.T.Helper()
 	first := readCounter(e, ws)
-	time.Sleep(500 * time.Millisecond)
-	second := readCounter(e, ws)
-	if second.N <= first.N {
-		e.T.Fatalf("counter stuck at %d: the process is not running", first.N)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		time.Sleep(250 * time.Millisecond)
+		second := readCounter(e, ws)
+		if second.N > first.N {
+			return second
+		}
+		if time.Now().After(deadline) {
+			e.T.Fatalf("counter stuck at %d for 10 s: the process is not running", first.N)
+		}
 	}
-	return second
 }
 
 func init() {
