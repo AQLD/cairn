@@ -9,8 +9,10 @@ image:
   tag: ""            # defaults to the chart's appVersion
   pullPolicy: IfNotPresent
 
-# API token. Required: the API runs commands. Either point to an existing
-# Secret (key "token") or let the chart create one from `value`.
+# API token: the API runs commands, so it is never open. Point to an existing
+# Secret (key "token"), set `value`, or leave both empty and the chart
+# generates a random token once and keeps it across upgrades (NOTES shows how
+# to read it).
 token:
   existingSecret: ""
   value: ""
