@@ -331,6 +331,9 @@ func (e *Env) has(n spec.Need) (bool, string) {
 	case spec.NeedAgentTools:
 		_, err := os.Stat(os.Getenv("CAIRN_TEST_AGENT_TOOLS"))
 		return os.Getenv("CAIRN_TEST_AGENT_TOOLS") != "" && err == nil, "set CAIRN_TEST_AGENT_TOOLS to a template built from acceptance/testdata/agent-tools (devenv/accept-runsc.sh builds it)"
+	case spec.NeedDockerTools:
+		_, err := os.Stat(os.Getenv("CAIRN_TEST_DOCKER_TOOLS"))
+		return os.Getenv("CAIRN_TEST_DOCKER_TOOLS") != "" && err == nil, "set CAIRN_TEST_DOCKER_TOOLS to a template built from acceptance/testdata/docker-tools (devenv/accept-runsc.sh builds it)"
 	case spec.NeedNativeUp:
 		if goruntime.GOOS != "linux" || os.Geteuid() != 0 {
 			return false, "needs Linux and root"

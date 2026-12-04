@@ -102,6 +102,7 @@ type Capabilities struct {
 	NetworkControl      bool `json:"network_control"`
 	PersistentProcesses bool `json:"persistent_processes"`
 	Terminal            bool `json:"terminal"`
+	Docker              bool `json:"docker"`           // a Docker daemon can run inside a workspace (CreateWorkspace.Docker)
 	SharedTemplates     bool `json:"shared_templates"` // workspaces share their template's files read-only
 }
 
@@ -148,6 +149,9 @@ type CreateWorkspace struct {
 	// Secrets the workspace may use, by name: it gets a placeholder for each,
 	// swapped for the value only on requests to the secret's hosts.
 	Secrets []string `json:"secrets,omitempty"`
+	// Docker lets a Docker daemon run inside the workspace (gVisor only; see
+	// docs/compatibility.md for how to start it).
+	Docker bool `json:"docker,omitempty"`
 	// Quota limits how long it may run; reaching it pauses the workspace
 	// (its work saved) until the quota is raised (SetQuota).
 	Quota *Quota `json:"quota,omitempty"`
@@ -186,6 +190,7 @@ type Workspace struct {
 	Network    bool      `json:"network"`
 	Egress     []string  `json:"egress,omitempty"`  // outbound allow-list, if any
 	Secrets    []string  `json:"secrets,omitempty"` // secrets it uses, by name
+	Docker     bool      `json:"docker,omitempty"`  // a Docker daemon can run inside
 	Owner      string    `json:"owner,omitempty"`   // the API key that made it, if any
 	Quota      *Quota    `json:"quota,omitempty"`
 	RunSeconds float64   `json:"run_seconds"` // how long its sandbox has run

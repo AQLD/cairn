@@ -277,6 +277,7 @@ func (r *Runsc) Capabilities() Capabilities {
 		NetworkControl:      true,
 		PersistentProcesses: true,
 		Terminal:            true,
+		Docker:              true, // capabilities and cgroups of gVisor's own kernel
 	}
 }
 
@@ -959,6 +960,23 @@ func ociSpec(spec Spec) map[string]any {
 		const period = 100000
 		resources["cpu"] = map[string]any{"quota": int64(spec.Limits.CPUs * period), "period": period}
 	}
+	caps, sysOpts := defaultCaps, []string{"nosuid", "noexec", "nodev", "ro"}
+	var extraMounts []map[string]any
+	if spec.Docker {
+		// A Docker daemon inside needs every capability, a writable /sys and
+		// the cgroup filesystems. Under gVisor these are the sandbox kernel's
+		// own: they reach neither the host nor other workspaces.
+		caps, sysOpts = allCaps, []string{"nosuid", "noexec", "nodev", "rw"}
+		extraMounts = append(extraMounts, map[string]any{"destination": "/sys/fs/cgroup", "type": "cgroup", "source": "cgroup", "options": []string{"nosuid", "noexec", "nodev", "relatime", "rw"}})
+	}
+	mounts := []map[string]any{
+		{"destination": "/proc", "type": "proc", "source": "proc"},
+		{"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": []string{"nosuid", "strictatime", "mode=755", "size=65536k"}},
+		{"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": []string{"nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"}},
+		{"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": []string{"nosuid", "noexec", "nodev", "mode=1777", "size=268435456"}},
+		{"destination": "/sys", "type": "sysfs", "source": "sysfs", "options": sysOpts},
+	}
+	mounts = append(mounts, extraMounts...)
 	return map[string]any{
 		"ociVersion": "1.0.2",
 		"process": map[string]any{
@@ -968,27 +986,34 @@ func ociSpec(spec Spec) map[string]any {
 			"env":      sandboxEnv(spec, initEnv),
 			"cwd":      "/",
 			"capabilities": map[string]any{
-				"bounding":  defaultCaps,
-				"effective": defaultCaps,
-				"permitted": defaultCaps,
+				"bounding":  caps,
+				"effective": caps,
+				"permitted": caps,
 			},
 			"rlimits": []map[string]any{{"type": "RLIMIT_NOFILE", "hard": 65536, "soft": 65536}},
 		},
 		"root":     map[string]any{"path": spec.RootDir, "readonly": false},
 		"hostname": spec.Hostname,
-		"mounts": []map[string]any{
-			{"destination": "/proc", "type": "proc", "source": "proc"},
-			{"destination": "/dev", "type": "tmpfs", "source": "tmpfs", "options": []string{"nosuid", "strictatime", "mode=755", "size=65536k"}},
-			{"destination": "/dev/pts", "type": "devpts", "source": "devpts", "options": []string{"nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"}},
-			{"destination": "/dev/shm", "type": "tmpfs", "source": "shm", "options": []string{"nosuid", "noexec", "nodev", "mode=1777", "size=268435456"}},
-			{"destination": "/sys", "type": "sysfs", "source": "sysfs", "options": []string{"nosuid", "noexec", "nodev", "ro"}},
-		},
+		"mounts":   mounts,
 		"linux": map[string]any{
 			"cgroupsPath": cgroupPath(spec),
 			"namespaces":  namespaces,
 			"resources":   resources,
 		},
 	}
+}
+
+// allCaps is every Linux capability, for a workspace running a Docker daemon
+// (Spec.Docker): granted by gVisor's kernel inside the sandbox only.
+var allCaps = []string{
+	"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL",
+	"CAP_SETGID", "CAP_SETUID", "CAP_SETPCAP", "CAP_LINUX_IMMUTABLE", "CAP_NET_BIND_SERVICE",
+	"CAP_NET_BROADCAST", "CAP_NET_ADMIN", "CAP_NET_RAW", "CAP_IPC_LOCK", "CAP_IPC_OWNER",
+	"CAP_SYS_MODULE", "CAP_SYS_RAWIO", "CAP_SYS_CHROOT", "CAP_SYS_PTRACE", "CAP_SYS_PACCT",
+	"CAP_SYS_ADMIN", "CAP_SYS_BOOT", "CAP_SYS_NICE", "CAP_SYS_RESOURCE", "CAP_SYS_TIME",
+	"CAP_SYS_TTY_CONFIG", "CAP_MKNOD", "CAP_LEASE", "CAP_AUDIT_WRITE", "CAP_AUDIT_CONTROL",
+	"CAP_SETFCAP", "CAP_MAC_OVERRIDE", "CAP_MAC_ADMIN", "CAP_SYSLOG", "CAP_WAKE_ALARM",
+	"CAP_BLOCK_SUSPEND", "CAP_AUDIT_READ", "CAP_PERFMON", "CAP_BPF", "CAP_CHECKPOINT_RESTORE",
 }
 
 // defaultCaps is the capability set Docker gives containers: enough for package

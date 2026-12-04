@@ -50,6 +50,21 @@ Workspace disks are sparse images on the server's data volume. If that volume it
 
 **What to do:** keep the full-volume guard on (the default, `cairnd --disk-reserve-mb`). Below the reserve, workspace writes wait until there is room instead of failing, so a program's data is never lost to a full volume. Alert on free space well above the reserve.
 
+## Docker inside a workspace
+
+An agent can build and run Docker images in its workspace (G1.16), with two things done differently from a laptop:
+
+1. **Create the workspace with Docker on:** `cairn create --docker` (API: `"docker": true`), from a template that has a Docker engine, for example one made from the official `docker:27-dind` image. Docker on gives the workspace every capability and the cgroup filesystems a Docker daemon needs; under gVisor they belong to the sandbox's own kernel, so neither the host nor other workspaces can be reached through them. Workspaces without it keep Docker's default capabilities. The `host` runtime refuses Docker on (`unsupported_by_runtime`): it has no sandbox to keep those powers in.
+2. **Start dockerd without its bridge network:** gVisor has no nftables and no iptables `addrtype` match, which Docker's bridge network needs. Start the daemon directly (not through the image's entrypoint, which probes iptables first):
+
+   ```sh
+   cairn exec $WS -- sh -c 'nohup dockerd --iptables=false --ip6tables=false --bridge=none > /var/log/dockerd.log 2>&1 &'
+   ```
+
+   Containers and builds then use the workspace's own network: `docker run --network host …`, `docker build --network host …`. They share its ports, and the workspace's allow-list applies to them as to everything else in it. A Compose file needs `network_mode: host` on each service.
+
+Images build and run, and a running container survives a full save and resume with the same process. Containers cannot get their own network namespace with a bridge, and published ports (`-p`) have no effect: services listen on the workspace's ports directly.
+
 ## What works
 
 Tested under gVisor through Cairn: git, pip and venv, npm, gcc, Go, `make -j`, SQLite in WAL mode, Python multiprocessing and shared memory, Node worker threads, `/proc`, Unix sockets, HTTPS, archives, ripgrep, ssh-keygen, `fs.watch` and inotify, IPv6, large fsync-heavy writes, signals and threads. Headless Chromium, a Node dev server, a Python process with open files and a package install in progress all resume from a full save with the same processes.

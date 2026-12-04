@@ -56,6 +56,7 @@ const (
 	NeedNativeUp      Need = "native_up"      // Linux, root and runsc on PATH: cairn up runs cairnd straight on the host
 	NeedSystemd       Need = "systemd"        // Linux, root, systemd as init and runsc on PATH: install.sh --server runs the engine as a service
 	NeedDocker        Need = "docker"         // a Docker daemon and an engine image to run in it (CAIRN_TEST_DOCKER_IMAGE)
+	NeedDockerTools   Need = "docker_tools"   // a template with a Docker engine inside (CAIRN_TEST_DOCKER_TOOLS)
 )
 
 // Scenario is one end-goal test or a piece of one.

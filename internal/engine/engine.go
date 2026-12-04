@@ -221,6 +221,8 @@ type Spec struct {
 	DiskImage bool `json:"disk_image,omitempty"`
 	// Quota limits how long it may run (quota.go).
 	Quota *Quota `json:"quota,omitempty"`
+	// Docker: a Docker daemon can run inside (docs/compatibility.md).
+	Docker bool `json:"docker,omitempty"`
 }
 
 // Workspace is what the engine reports about a workspace.
@@ -232,6 +234,7 @@ type Workspace struct {
 	Network    bool                 `json:"network"`
 	Egress     []string             `json:"egress,omitempty"`
 	Secrets    []string             `json:"secrets,omitempty"`
+	Docker     bool                 `json:"docker,omitempty"`
 	Template   string               `json:"template,omitempty"`
 	SourceSave string               `json:"source_save,omitempty"`
 	BaseSave   string               `json:"base_save,omitempty"` // the save its state comes from: last saved, resumed or copied
@@ -572,6 +575,10 @@ type CreateRequest struct {
 	Secrets []string `json:"secrets,omitempty"`
 	// Quota limits how long it may run; reaching it pauses the workspace.
 	Quota *Quota `json:"quota,omitempty"`
+	// Docker gives the workspace what a Docker daemon needs inside it
+	// (docs/compatibility.md); refused where the runtime cannot keep that
+	// from the host.
+	Docker bool `json:"docker,omitempty"`
 	// RequestKey makes the request idempotent: a retry with the same key
 	// returns the workspace the first request created instead of a new one.
 	RequestKey string `json:"-"`
@@ -619,6 +626,9 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 		}
 		req.Network = true
 	}
+	if req.Docker && !e.cfg.Runtime.Capabilities().Docker {
+		return nil, fmt.Errorf("%w: runtime %s cannot run Docker inside a workspace without giving it the host", ErrUnsupported, e.cfg.Runtime.Name())
+	}
 	if !e.cfg.Runtime.Capabilities().NetworkControl {
 		// The setting is recorded either way; Info reports that it is not enforced.
 		e.log.Warn("runtime cannot control networking; workspace network setting is not enforced", "runtime", e.cfg.Runtime.Name())
@@ -640,7 +650,7 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 		}
 		templateSize = t.Size
 	}
-	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota}
+	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker}
 	if len(spec.Secrets) > 0 {
 		spec.Placeholders = map[string]string{}
 		for _, name := range spec.Secrets {
@@ -2494,7 +2504,7 @@ func (e *Engine) runtimeSpec(w *store.Workspace) (runtime.Spec, error) {
 			return runtime.Spec{}, err
 		}
 	}
-	rs := runtime.Spec{ID: w.ID, Hostname: w.ID, RootDir: e.rootDir(w.ID), Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress}
+	rs := runtime.Spec{ID: w.ID, Hostname: w.ID, RootDir: e.rootDir(w.ID), Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Docker: spec.Docker}
 	if len(spec.Secrets) > 0 {
 		h, err := e.proxyHandler(w.ID, spec)
 		if err != nil {
@@ -2554,7 +2564,7 @@ func toWorkspace(w *store.Workspace) (*Workspace, error) {
 		}
 	}
 	return &Workspace{
-		ID: w.ID, Name: w.Name, Owner: w.Owner, State: w.State, Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Secrets: spec.Secrets,
+		ID: w.ID, Name: w.Name, Owner: w.Owner, State: w.State, Limits: spec.Limits, Network: spec.Network, Egress: spec.Egress, Secrets: spec.Secrets, Docker: spec.Docker,
 		Quota: spec.Quota, RunSeconds: w.RunTime.Seconds(),
 		Template: spec.Template, SourceSave: w.SourceSave, BaseSave: w.BaseSave, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}, nil
