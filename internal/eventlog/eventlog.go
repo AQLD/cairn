@@ -10,11 +10,13 @@
 package eventlog
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -59,14 +61,19 @@ type Options struct {
 	// WriteDelay holds each batch back before it is written (tests only: it
 	// makes "a read sees what finished before it" observable).
 	WriteDelay time.Duration
+	// Stream, if set, gets every event once it is committed, with its ID, as
+	// one JSON line, in order: a copy for a SIEM or an append-only file. A
+	// slow or failing stream never holds back the log; failures are logged.
+	Stream io.Writer
 }
 
 // Log is a workspace activity log. Record never blocks; everything else is
 // safe for concurrent use.
 type Log struct {
-	db   *sql.DB
-	opts Options
-	log  *slog.Logger
+	db         *sql.DB
+	opts       Options
+	streamErrs int // writer goroutine only
+	log        *slog.Logger
 
 	queue chan Event
 	done  chan struct{}
@@ -235,7 +242,7 @@ func (l *Log) write(batch []Event) error {
 	}
 	defer tx.Rollback()
 	var last int64
-	for _, ev := range batch {
+	for i, ev := range batch {
 		data := ""
 		if len(ev.Data) > 0 {
 			b, err := json.Marshal(ev.Data)
@@ -252,6 +259,7 @@ func (l *Log) write(batch []Event) error {
 		if last, err = res.LastInsertId(); err != nil {
 			return err
 		}
+		batch[i].ID = last
 	}
 	// keep each workspace's newest PerWorkspace events
 	for _, ws := range l.dueForTrim(batch) {
@@ -268,7 +276,26 @@ func (l *Log) write(batch []Event) error {
 	close(l.changed)
 	l.changed = make(chan struct{})
 	l.mu.Unlock()
+	l.stream(batch)
 	return nil
+}
+
+// stream copies committed events to Options.Stream, one JSON line each.
+func (l *Log) stream(batch []Event) {
+	if l.opts.Stream == nil {
+		return
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, ev := range batch {
+		_ = enc.Encode(ev)
+	}
+	if _, err := l.opts.Stream.Write(buf.Bytes()); err != nil {
+		l.streamErrs++
+		if l.streamErrs == 1 || l.streamErrs%1000 == 0 {
+			l.log.Error("could not write the audit stream", "events", len(batch), "failures", l.streamErrs, "err", err)
+		}
+	}
 }
 
 // dueForTrim counts inserts per workspace and returns the ones to trim now.

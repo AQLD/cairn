@@ -155,6 +155,7 @@ var Catalog = []Scenario{
 					{ID: "G5.8.2", Title: "The audit answers who did what across workspaces, engine actions included", Proves: "GET /v1/audit lists one key's actions across its workspaces, and records key and secret changes by who made them; only admins may read it.", Milestone: E4, Needs: []Need{NeedInProcess}},
 					{ID: "G5.8.3", Title: "The record outlives restarts and deleted workspaces", Proves: "After an engine restart, and after a workspace is deleted, its actions and their keys are still in the audit.", Milestone: E4, Needs: []Need{NeedInProcess}},
 					{ID: "G5.8.4", Title: "An operator reads a day's actions by time, workspace and key, as a table, CSV or JSON lines", Proves: "The audit filtered by since, until, workspace and key holds exactly the matching actions; cairn audit prints them as a table for people and as CSV or JSON lines for a SIEM.", Milestone: E4, Needs: []Need{NeedInProcess}},
+					{ID: "G5.8.5", Title: "Every recorded action is also streamed for a SIEM", Proves: "With an audit stream set (cairnd --audit-log FILE or syslog), every action the audit holds is written to it once committed, as one JSON line with the same ID, kind, key and workspace, in order.", Milestone: E4, Needs: []Need{NeedInProcess}},
 				}},
 			{ID: "G5.9", Title: "Secrets reach a workspace without landing on its disk or in its saves", Proves: "Credentials an agent uses cannot be read back from a save or a copy.", Milestone: E4, Needs: []Need{NeedNetworkControl},
 				Children: []Scenario{

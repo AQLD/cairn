@@ -48,6 +48,7 @@ func run() error {
 	secretsKey := flag.String("secrets-key", os.Getenv("CAIRN_SECRETS_KEY_FILE"), "file holding the 32-byte key that seals secrets (openssl rand -hex 32); keep it outside --data; without it secrets are refused (env CAIRN_SECRETS_KEY_FILE)")
 	tlsKey := flag.String("tls-key", os.Getenv("CAIRN_TLS_KEY"), "private key for --tls-cert (PEM; env CAIRN_TLS_KEY)")
 	retention := flag.Duration("retention", engine.DefaultRetention, "how long deleted saves can be undeleted before they are purged")
+	auditLog := flag.String("audit-log", os.Getenv("CAIRN_AUDIT_LOG"), `also write every recorded action, one JSON line each, to this file (appended; rotate with copytruncate) or to "syslog", for a SIEM (env CAIRN_AUDIT_LOG)`)
 	keepSaves := flag.Int("keep-saves", engine.DefaultKeepSaves, "pruning keeps each workspace's newest N saves (0: no count limit)")
 	keepSavesFor := flag.Duration("keep-saves-for", engine.DefaultKeepSavesFor, "pruning keeps saves younger than this (0: no age limit); with both 0, nothing is pruned")
 	scrubEvery := flag.Duration("scrub-interval", 6*time.Hour, "how often to re-verify every save's checksums (0 disables)")
@@ -133,7 +134,12 @@ func run() error {
 			return errors.New("--secrets-key must be outside --data: saves and backups of the data folder would carry it")
 		}
 	}
-	eng, err := engine.Open(ctx, engine.Config{SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL})
+	stream, closeStream, err := openAuditLog(*auditLog)
+	if err != nil {
+		return err
+	}
+	defer closeStream()
+	eng, err := engine.Open(ctx, engine.Config{AuditStream: stream, SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL})
 	if err != nil {
 		return err
 	}

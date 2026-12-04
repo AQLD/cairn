@@ -142,6 +142,9 @@ type Config struct {
 	// (eventlog.DefaultPerWorkspace if 0); older events are dropped.
 	EventsPerWorkspace int
 	EventsWriteDelay   time.Duration // tests only: hold activity log writes back
+	// AuditStream, if set, gets every recorded event as one JSON line once it
+	// is committed: an append-only copy for a SIEM (cairnd --audit-log).
+	AuditStream io.Writer
 	// TerminalCloseGrace is how long a closed terminal's command may run on
 	// before the engine stops it (default 10 s): closing must end the shell
 	// even if the close is lost on its way into the sandbox.
