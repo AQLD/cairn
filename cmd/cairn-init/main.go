@@ -387,35 +387,23 @@ func lookPath(name string, env []string, dir string) (string, error) {
 // (gVisor gives memory back to the host lazily, so counting it as gone
 // earlier lets the others overrun the host's limit), then measures again.
 func watchMemory(limit int64) {
-	wait := 50 * time.Millisecond
-	for {
+	w := &memWatcher{
+		limit: limit, used: memoryUsed, biggest: biggestProcess, released: released,
+		sleep: time.Sleep, now: time.Now,
+		kill: func(pid int, rss int64) {
+			comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+			note := fmt.Sprintf("out of memory: killed process %d (%s, %d MiB); the workspace's limit is %d MiB",
+				pid, strings.TrimSpace(string(comm)), rss>>20, limit>>20)
+			// recorded before the kill: a command that ends because of it must
+			// find the note when its exit is reported
+			oomKills.record(note)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			fmt.Fprintln(os.Stderr, "cairn-init:", note)
+		},
+	}
+	for wait := 50 * time.Millisecond; ; {
 		time.Sleep(wait)
-		used, ok := memoryUsed()
-		// Checking costs the sandbox some CPU: often only when near the limit.
-		wait = 50 * time.Millisecond
-		if ok && used > limit/4*3 {
-			wait = 20 * time.Millisecond
-		}
-		if !ok || used <= limit {
-			continue
-		}
-		// Never kill a process that cannot be the problem; memory not held by
-		// processes is the host limit's business.
-		pid, rss := biggestProcess()
-		if pid <= 0 || rss < 4<<20 {
-			continue
-		}
-		comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
-		note := fmt.Sprintf("out of memory: killed process %d (%s, %d MiB); the workspace's limit is %d MiB",
-			pid, strings.TrimSpace(string(comm)), rss>>20, limit>>20)
-		// recorded before the kill: a command that ends because of it must
-		// find the note when its exit is reported
-		oomKills.record(note)
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		fmt.Fprintln(os.Stderr, "cairn-init:", note)
-		for deadline := time.Now().Add(200 * time.Millisecond); !released(pid) && time.Now().Before(deadline); {
-			time.Sleep(5 * time.Millisecond)
-		}
+		wait = w.step()
 	}
 }
 
