@@ -54,7 +54,9 @@ func waitRefused(e *Env, c *client.Client, ws string) {
 func init() {
 	register("G3.4.1", func(e *Env) {
 		withQuotaAuth(e, nil)
-		a, _ := quotaKey(e, "user-a", 3)
+		// the quota is set once the workspaces are made: on a slow host,
+		// making two can take longer than the quota itself
+		a, ka := quotaKey(e, "user-a", 0)
 		b, _ := quotaKey(e, "user-b", 0)
 		w1, err := a.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "a1"})
 		e.Must(err)
@@ -62,6 +64,8 @@ func init() {
 		e.Must(err)
 		e.Must(a.WriteFile(e.Ctx, w1.ID, "work.txt", []byte("a's")))
 		wb, err := b.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "b1"})
+		e.Must(err)
+		_, err = e.C.SetKeyQuota(e.Ctx, ka.ID, client.Quota{RunSeconds: 3})
 		e.Must(err)
 		// two workspaces together reach 3 s in about 1.5 s
 		waitRefused(e, a, w1.ID)
