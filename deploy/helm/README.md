@@ -20,26 +20,32 @@ and your cluster's storage, network policies and monitoring apply as usual.
 
 ## Install
 
-Build the image (or use a published one when releases exist):
+```sh
+helm install cairn deploy/helm/cairn -n cairn --create-namespace
+```
+
+That is all: the engine image is pulled from `ghcr.io/aqld/cairnd` at the
+chart's version, gVisor comes inside it (nodes need nothing installed), and
+the chart generates an API token, kept across upgrades; the install notes
+show how to read it. On a fresh kind cluster the engine answers in about 30
+seconds; CI checks it stays under five minutes.
+
+To choose the token, set it or keep it in a Secret you manage (key `token`):
+
+```sh
+helm install cairn deploy/helm/cairn -n cairn --create-namespace --set token.value="$(openssl rand -hex 32)"
+# or
+kubectl -n cairn create secret generic cairn-token --from-literal=token="$(openssl rand -hex 32)"
+helm install cairn deploy/helm/cairn -n cairn --set token.existingSecret=cairn-token
+```
+
+To run an engine you built, push it and set `image.repository` and `image.tag`:
 
 ```sh
 docker build -f deploy/docker/Dockerfile -t <registry>/cairnd:<tag> .
 docker push <registry>/cairnd:<tag>
-```
-
-Install the chart:
-
-```sh
 helm install cairn deploy/helm/cairn -n cairn --create-namespace \
-  --set image.repository=<registry>/cairnd --set image.tag=<tag> \
-  --set token.value="$(openssl rand -hex 32)"
-```
-
-or keep the token in a Secret you manage (key `token`):
-
-```sh
-kubectl -n cairn create secret generic cairn-token --from-literal=token="$(openssl rand -hex 32)"
-helm install cairn deploy/helm/cairn -n cairn --set token.existingSecret=cairn-token ...
+  --set image.repository=<registry>/cairnd --set image.tag=<tag>
 ```
 
 Then check it end to end (needs the `cairn` CLI on your PATH):

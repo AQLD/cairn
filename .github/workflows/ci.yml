@@ -117,3 +117,50 @@ jobs:
           # these must run here, never skip (G10.11.4+ are the native engine's, run in gvisor) (`! grep` would not stop a set -e script)
           if grep -E -- '--- SKIP' docker.log; then echo "G10.11 skipped in the docker job"; exit 1; fi
           grep -E -- '--- PASS: .*G10.11.1_' docker.log && grep -E -- '--- PASS: .*G10.11.2_' docker.log
+
+  helm:
+    # What a platform team runs: `helm install` of deploy/helm/cairn on a
+    # fresh cluster, with this change's engine image and nothing else set
+    # (the chart makes the token), must answer within five minutes and pass
+    # deploy/helm/smoke.sh: a workspace on gVisor, a full save that keeps a
+    # running process, and the engine pod deleted and back with that process.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build the engine image and the CLI
+        run: |
+          docker build -f deploy/docker/Dockerfile -t cairnd:ci .
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/" ./cmd/cairn
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: A kind cluster with the image
+        shell: bash
+        run: |
+          kind version && helm version --short && kubectl version --client | head -1
+          kind create cluster --name cairn --wait 120s
+          kind load docker-image cairnd:ci --name cairn
+      - name: helm install, ready within five minutes
+        shell: bash
+        run: |
+          start=$(date +%s)
+          helm install cairn deploy/helm/cairn -n cairn --create-namespace \
+            --set image.repository=cairnd --set image.tag=ci --set image.pullPolicy=Never \
+            --wait --timeout 5m
+          took=$(( $(date +%s) - start ))
+          echo "helm install to a ready engine: ${took}s" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$took" -le 300 ]
+      - name: Smoke test
+        shell: bash
+        run: |
+          start=$(date +%s)
+          deploy/helm/smoke.sh cairn cairn
+          echo "smoke test (exec, full save, pod restart): $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: What the engine said
+        if: failure()
+        shell: bash
+        run: |
+          kubectl -n cairn describe pod cairn-0 | tail -40
+          kubectl -n cairn logs cairn-0 --all-containers --tail 200
