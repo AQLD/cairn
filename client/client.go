@@ -152,6 +152,11 @@ type CreateWorkspace struct {
 	// Docker lets a Docker daemon run inside the workspace (gVisor only; see
 	// docs/compatibility.md for how to start it).
 	Docker bool `json:"docker,omitempty"`
+	// User is the company's user the workspace is for (their own ID for
+	// them). A key bound to a user makes workspaces for that user only.
+	User string `json:"user,omitempty"`
+	// Labels are the app's own tags, to find workspaces by.
+	Labels map[string]string `json:"labels,omitempty"`
 	// Quota limits how long it may run; reaching it pauses the workspace
 	// (its work saved) until the quota is raised (SetQuota).
 	Quota *Quota `json:"quota,omitempty"`
@@ -183,22 +188,24 @@ type PullTemplate struct {
 }
 
 type Workspace struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	State      string    `json:"state"` // running, stopped (full-saved), paused (woken on next use), moved (adopted by another engine: delete only), ...
-	Limits     Limits    `json:"limits"`
-	Network    bool      `json:"network"`
-	Egress     []string  `json:"egress,omitempty"`  // outbound allow-list, if any
-	Secrets    []string  `json:"secrets,omitempty"` // secrets it uses, by name
-	Docker     bool      `json:"docker,omitempty"`  // a Docker daemon can run inside
-	Owner      string    `json:"owner,omitempty"`   // the API key that made it, if any
-	Quota      *Quota    `json:"quota,omitempty"`
-	RunSeconds float64   `json:"run_seconds"` // how long its sandbox has run
-	Template   string    `json:"template,omitempty"`
-	SourceSave string    `json:"source_save,omitempty"`
-	BaseSave   string    `json:"base_save,omitempty"` // the save its state comes from: last saved, resumed or copied
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	State      string            `json:"state"` // running, stopped (full-saved), paused (woken on next use), moved (adopted by another engine: delete only), ...
+	Limits     Limits            `json:"limits"`
+	Network    bool              `json:"network"`
+	Egress     []string          `json:"egress,omitempty"`  // outbound allow-list, if any
+	Secrets    []string          `json:"secrets,omitempty"` // secrets it uses, by name
+	Docker     bool              `json:"docker,omitempty"`  // a Docker daemon can run inside
+	User       string            `json:"user,omitempty"`    // the company's user it belongs to
+	Labels     map[string]string `json:"labels,omitempty"`  // the app's own tags
+	Owner      string            `json:"owner,omitempty"`   // the API key that made it, if any
+	Quota      *Quota            `json:"quota,omitempty"`
+	RunSeconds float64           `json:"run_seconds"` // how long its sandbox has run
+	Template   string            `json:"template,omitempty"`
+	SourceSave string            `json:"source_save,omitempty"`
+	BaseSave   string            `json:"base_save,omitempty"` // the save its state comes from: last saved, resumed or copied
+	CreatedAt  time.Time         `json:"created_at"`
+	UpdatedAt  time.Time         `json:"updated_at"`
 }
 
 type SaveKind string
@@ -302,10 +309,27 @@ func (c *Client) CreateWorkspace(ctx context.Context, req CreateWorkspace) (*Wor
 }
 
 func (c *Client) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
+	return c.FindWorkspaces(ctx, "", nil)
+}
+
+// FindWorkspaces lists the workspaces of one user and with all these labels
+// ("" and nil match any).
+func (c *Client) FindWorkspaces(ctx context.Context, user string, labels map[string]string) ([]Workspace, error) {
 	var out struct {
 		Workspaces []Workspace `json:"workspaces"`
 	}
-	return out.Workspaces, c.do(ctx, http.MethodGet, "/v1/workspaces", nil, &out)
+	v := url.Values{}
+	if user != "" {
+		v.Set("user", user)
+	}
+	for k, val := range labels {
+		v.Add("label", k+"="+val)
+	}
+	path := "/v1/workspaces"
+	if len(v) > 0 {
+		path += "?" + v.Encode()
+	}
+	return out.Workspaces, c.do(ctx, http.MethodGet, path, nil, &out)
 }
 
 func (c *Client) GetWorkspace(ctx context.Context, id string) (*Workspace, error) {
@@ -776,8 +800,9 @@ func (c *Client) DeleteSecret(ctx context.Context, name string) error {
 type Key struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
-	Scope     string     `json:"scope"`         // read, write or admin
-	Own       bool       `json:"own,omitempty"` // sees and uses only the workspaces it made
+	Scope     string     `json:"scope"`          // read, write or admin
+	Own       bool       `json:"own,omitempty"`  // sees and uses only the workspaces it made
+	User      string     `json:"user,omitempty"` // the company's user it acts for (CreateUserKey)
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 	Token     string     `json:"token,omitempty"`
@@ -804,8 +829,14 @@ func (c *Client) CreateKey(ctx context.Context, name, scope string) (*Key, error
 // CreateOwnKey makes a key that sees and uses only the workspaces it makes
 // (and their saves and copies): one agent cannot touch another's work.
 func (c *Client) CreateOwnKey(ctx context.Context, name, scope string) (*Key, error) {
+	return c.CreateUserKey(ctx, name, scope, "")
+}
+
+// CreateUserKey makes an own key that acts for one of the company's users:
+// every workspace it makes belongs to that user, and it cannot name another.
+func (c *Client) CreateUserKey(ctx context.Context, name, scope, user string) (*Key, error) {
 	var out Key
-	return &out, c.do(ctx, http.MethodPost, "/v1/keys", map[string]any{"name": name, "scope": scope, "own": true}, &out)
+	return &out, c.do(ctx, http.MethodPost, "/v1/keys", map[string]any{"name": name, "scope": scope, "own": true, "user": user}, &out)
 }
 
 // ListKeys lists API keys, revoked ones included, never tokens.
