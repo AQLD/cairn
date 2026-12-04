@@ -32,6 +32,10 @@ type EventQuery struct {
 	Limit int    // at most this many (default 100, at most 1000)
 	Last  int    // the newest Last events instead (overrides Limit)
 	Kind  string // only this kind; "session_*" for a prefix
+	// Audit only: events at or after Since and before Until, and one
+	// workspace's.
+	Since, Until time.Time
+	Workspace    string
 }
 
 func (q EventQuery) values() url.Values {
@@ -46,6 +50,15 @@ func (q EventQuery) values() url.Values {
 	}
 	if q.Kind != "" {
 		v.Set("kind", q.Kind)
+	}
+	if !q.Since.IsZero() {
+		v.Set("since", q.Since.UTC().Format(time.RFC3339Nano))
+	}
+	if !q.Until.IsZero() {
+		v.Set("until", q.Until.UTC().Format(time.RFC3339Nano))
+	}
+	if q.Workspace != "" {
+		v.Set("workspace", q.Workspace)
 	}
 	return v
 }

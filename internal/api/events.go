@@ -5,18 +5,40 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/AQLD/cairn/internal/engine"
 )
 
-// audit lists what was done across workspaces and the engine (admin only),
-// optionally by one key: GET /v1/audit?key=key_…&kind=&after=&limit=&last=.
+// audit lists what was done across workspaces and the engine (admin only):
+// GET /v1/audit?key=key_…&workspace=ws_…&since=&until=&kind=&after=&limit=&last=.
+// since and until are RFC 3339 times; since may also be a duration back from
+// now ("24h").
 func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
 	eq, ok := eventQuery(w, r)
 	if !ok {
 		return
 	}
-	eq.Key = r.URL.Query().Get("key")
+	q := r.URL.Query()
+	eq.Key = q.Get("key")
+	eq.Workspace = q.Get("workspace")
+	for _, p := range []struct {
+		name string
+		dst  *time.Time
+	}{{"since", &eq.Since}, {"until", &eq.Until}} {
+		v := q.Get(p.name)
+		if v == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+			*p.dst = t
+		} else if d, err := time.ParseDuration(v); err == nil && d > 0 && p.name == "since" {
+			*p.dst = time.Now().Add(-d)
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid_argument", p.name+" must be an RFC 3339 time"+map[bool]string{true: " or a duration such as 24h", false: ""}[p.name == "since"])
+			return
+		}
+	}
 	evs, err := s.eng.Audit(r.Context(), eq)
 	if err != nil {
 		s.fail(w, err)

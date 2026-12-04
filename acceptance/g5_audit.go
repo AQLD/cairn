@@ -1,7 +1,13 @@
 package acceptance
 
 import (
+	"encoding/csv"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/AQLD/cairn/client"
 	"github.com/AQLD/cairn/internal/engine"
@@ -154,5 +160,85 @@ func init() {
 		}
 		Equal(e, "who wrote the report", who["write"], kn.ID)
 		Equal(e, "who removed it", who["delete"], kh.ID)
+	})
+}
+
+func init() {
+	register("G5.8.4", func(e *Env) {
+		withAuth(e)
+		a, ka := keyClient(e, "agent-a", "write")
+		b, _ := keyClient(e, "agent-b", "write")
+		wa, err := a.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "a-work"})
+		e.Must(err)
+		wb, err := b.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "b-work"})
+		e.Must(err)
+		_, err = a.Run(e.Ctx, wa.ID, "echo", "yesterday")
+		e.Must(err)
+
+		// a day later
+		e.Clock.Advance(24 * time.Hour)
+		since := e.Clock.Now()
+		_, err = a.Run(e.Ctx, wa.ID, "echo", "today")
+		e.Must(err)
+		_, err = b.Run(e.Ctx, wb.ID, "echo", "b today")
+		e.Must(err)
+
+		// by time, workspace and key together
+		evs, err := e.C.Audit(e.Ctx, ka.ID, client.EventQuery{Since: since, Workspace: wa.ID, Limit: 1000})
+		e.Must(err)
+		var cmds []string
+		for _, ev := range evs {
+			if ev.WorkspaceID != wa.ID || ev.Key != ka.ID || ev.Time.Before(since) {
+				e.T.Fatalf("audit since %v of %s by %s holds %+v", since, wa.ID, ka.ID, ev)
+			}
+			if ev.Kind == "exec" {
+				cmds = append(cmds, ev.Summary)
+			}
+		}
+		if len(cmds) != 1 || !strings.Contains(cmds[0], "today") {
+			e.T.Fatalf("commands in the window: %q, want only today's", cmds)
+		}
+		// until cuts off the rest
+		evs, err = e.C.Audit(e.Ctx, "", client.EventQuery{Until: since, Limit: 1000})
+		e.Must(err)
+		for _, ev := range evs {
+			if !ev.Time.Before(since) {
+				e.T.Fatalf("audit until %v holds %+v", since, ev)
+			}
+		}
+		// the CLI: CSV and JSON lines for a SIEM, a table for people
+		url, token := e.endpoint()
+		cli := func(args ...string) string {
+			e.T.Helper()
+			cmd := exec.CommandContext(e.Ctx, cairnCLI(e), append([]string{"audit"}, args...)...)
+			cmd.Env = append(os.Environ(), "CAIRN_ENDPOINT="+url, "CAIRN_TOKEN="+token, "CAIRN_CONFIG="+filepath.Join(e.T.TempDir(), "none.json"))
+			out, err := cmd.Output()
+			if err != nil {
+				e.T.Fatalf("cairn audit %v: %v", args, err)
+			}
+			return string(out)
+		}
+		window := []string{"--since", since.UTC().Format(time.RFC3339Nano), "--kind", "exec"}
+		rows, err := csv.NewReader(strings.NewReader(cli(append(window, "--format", "csv")...))).ReadAll()
+		e.Must(err)
+		if len(rows) != 3 || rows[0][0] != "time" {
+			e.T.Fatalf("CSV of today's commands: %q, want a header and two rows", rows)
+		}
+		for _, r := range rows[1:] {
+			if !strings.Contains(r[4], "today") {
+				e.T.Fatalf("CSV row from outside the window: %q", r)
+			}
+		}
+		lines := strings.Split(strings.TrimSpace(cli(append(window, "--workspace", wb.ID, "--format", "jsonl")...)), "\n")
+		if len(lines) != 1 {
+			e.T.Fatalf("JSON lines for b's workspace: %q, want one", lines)
+		}
+		var ev client.Event
+		e.Must(json.Unmarshal([]byte(lines[0]), &ev))
+		Equal(e, "the JSON line's workspace", ev.WorkspaceID, wb.ID)
+		table := cli(window...)
+		if !strings.HasPrefix(table, "TIME") || strings.Count(table, "\n") != 3 {
+			e.T.Fatalf("table of today's commands:\n%s", table)
+		}
 	})
 }

@@ -60,7 +60,8 @@ commands:
   secret set NAME --host HOST...          store a secret (value read from stdin; sent only to those hosts)
   secret ls | secret rm NAME              list (never values) or delete secrets
   diagnostics [-o FILE]                   a bundle for bug reports: facts, never workspace contents (admin)
-  audit [--key ID] [--kind K] [--last N]  who did what, across workspaces (admin)
+  audit [--since 24h] [--workspace WS] [--key ID] [--kind K] [--last N] [--format table|csv|jsonl]
+                                          who did what, across workspaces (admin)
   key create NAME [--scope read|write|admin] [--own]  an API key for one caller (token shown once)
   key ls | key rm ID                      list or revoke API keys
   shell WORKSPACE [-- COMMAND...]         an interactive terminal in a running workspace
@@ -482,32 +483,6 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		}
 		fmt.Printf("%s: engine, host and state facts; no workspace names, files, commands, outputs or secrets (open it to check before sending)\n", *out)
 
-	case "audit":
-		fs := flag.NewFlagSet("audit", flag.ContinueOnError)
-		key := fs.String("key", "", "only what this key did (an ID from cairn key ls, or operator)")
-		kind := fs.String("kind", "", "only this kind of action (exec, save, key_create, secret_set, …)")
-		last := fs.Int("last", 50, "the newest N actions")
-		if err := fs.Parse(args); err != nil {
-			return 2, err
-		}
-		evs, err := c.Audit(ctx, *key, client.EventQuery{Kind: *kind, Last: *last})
-		if err != nil {
-			return 1, err
-		}
-		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "TIME\tKEY\tWORKSPACE\tWHAT")
-		for _, ev := range evs {
-			who, ws := ev.Key, ev.WorkspaceID
-			if who == "" {
-				who = "-"
-			}
-			if ws == "" {
-				ws = "-"
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", ev.Time.Local().Format(time.DateTime), who, ws, ev.Summary)
-		}
-		tw.Flush()
-
 	case "key":
 		switch {
 		case len(args) >= 2 && args[0] == "create":
@@ -711,6 +686,9 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 
 	case "log":
 		return runLog(ctx, c, args)
+
+	case "audit":
+		return runAudit(ctx, c, args)
 
 	case "pause":
 		if len(args) != 1 {
