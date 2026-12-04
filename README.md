@@ -28,7 +28,7 @@ Each line is proven by the scenarios named, run on gVisor on every change.
 - **Walled off.** Every workspace is a gVisor sandbox with its own kernel, CPU, memory and disk limits; one cannot see or reach another (G3, G8).
 - **Reaches only what you allow.** Network is off by default; switched on, a workspace reaches only an allow-list of names and address ranges, never cloud metadata (G5.4, G15.2).
 - **Uses credentials it never holds.** Secrets are added to outgoing HTTPS requests by the engine; they never land in the workspace, its memory or its saves, and work only for the hosts they are bound to (G5.9, G15.1, [docs/design/secrets.md](docs/design/secrets.md)).
-- **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, and `cairn audit` reads it by time, workspace and key (G5.7, G5.8).
+- **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, `cairn audit` and a read-only page at `/audit` show it by time, workspace and key, and `cairnd --audit-log` copies it to a file or syslog for your SIEM (G5.7, G5.8).
 - **Never loses work.** Save files, memory and running programs; resume, rewind or copy, on the same server or another after the first is lost (G1, G2, G7.17, G18). Hitting a quota or running out of memory costs processes, not the workspace (G3.2, G3.3).
 
 Not yet: database credentials the agent never holds (today only HTTPS), per-tool control of MCP servers a workspace calls, and many servers sharing workspaces.
