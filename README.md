@@ -17,9 +17,51 @@
 
 ---
 
-Cairn is an open-source engine for running AI agents safely inside your own network. Each agent gets a private Linux workspace that reaches only the hosts you allow, uses your credentials without ever holding them, and leaves a record of everything it did. The agent can save its workspace at any moment, resume it days later on another server, or copy it to try several ideas at once.
+**Run AI agents on your own servers. Nothing leaves your network.**
 
-> **Status: early development.** [The latest release](https://github.com/AQLD/cairn/releases/latest) runs on your laptop (below), on a single Linux server (`install.sh --server`) and on Kubernetes as one replica ([deploy/helm](deploy/helm/cairn)); many servers sharing the work is not built yet. Expect breaking changes before 1.0. Workspaces run on gVisor: see [docs/compatibility.md](docs/compatibility.md) for the known differences from a regular Linux machine. What is proven, scenario by scenario, is in [docs/test-plan.md](docs/test-plan.md).
+Cairn is an open-source engine that gives every agent, for example each of your employees' agents, a private Linux computer inside your own infrastructure. It reaches only the hosts you allow, uses your credentials without ever holding them, and leaves a record of everything it did. The agent can save its computer at any moment, resume it days later on another server, or copy it to try several ideas at once.
+
+> **Status: early development.** [The latest release](https://github.com/AQLD/cairn/releases/latest) installs on your Kubernetes cluster with one Helm command ([quickstart below](#five-minute-quickstart-on-kubernetes)), on a Linux server (`install.sh --server`) or on your laptop. Each engine runs its workspaces on the server it is on; spreading one company's workspaces over many servers is on the [roadmap](ROADMAP.md). Expect breaking changes before 1.0. Workspaces run on gVisor: see [docs/compatibility.md](docs/compatibility.md) for the known differences from a regular Linux machine. What is proven, scenario by scenario, is in [docs/test-plan.md](docs/test-plan.md).
+
+## Five-minute quickstart on Kubernetes
+
+Needs a cluster where you can run a privileged pod (gVisor comes inside the engine image; nodes need nothing installed), `kubectl`, `helm`, and the `cairn` CLI (`curl -fsSL https://raw.githubusercontent.com/AQLD/cairn/main/install.sh | sh`).
+
+```sh
+# 1. install: one command; the chart makes an API token
+helm install cairn deploy/helm/cairn -n cairn --create-namespace --wait   # from a checkout
+#   or, from a release: helm install cairn oci://ghcr.io/aqld/charts/cairn --version <X.Y.Z> -n cairn --create-namespace --wait
+kubectl -n cairn port-forward svc/cairn 7420:7420 &
+export CAIRN_ENDPOINT=http://127.0.0.1:7420
+export CAIRN_TOKEN=$(kubectl -n cairn get secret cairn-token -o jsonpath='{.data.token}' | base64 -d)
+
+# 2. give an employee's agent its own key: it sees only its own workspaces
+cairn key create alice --scope write --own          # prints alice's token once
+
+# 3. as alice's agent: a computer that reaches only PyPI
+export CAIRN_TOKEN=<alice's token>
+ws=$(cairn create --allow pypi.org --allow files.pythonhosted.org)
+cairn exec $ws -- pip install requests              # works
+cairn exec $ws -- python3 -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"   # refused: not on the list
+
+# 4. as the platform team: who did what
+export CAIRN_TOKEN=$(kubectl -n cairn get secret cairn-token -o jsonpath='{.data.token}' | base64 -d)
+cairn audit --since 1h                               # or open http://127.0.0.1:7420/audit
+```
+
+## A company trial
+
+What a platform team does to give five employees' agents their own computers, end to end on a fresh cluster (kind in a 4 vCPU / 6 GB VM, engine built from main; a rerun on cloud VMs is coming to [docs/benchmarks.md](docs/benchmarks.md)):
+
+| Step | Result |
+| --- | --- |
+| `helm install`, nothing else set | engine ready in 20 s |
+| A computer for each employee's agent | 0.1 to 0.6 s each |
+| Agent installs a package from an allowed site; a site off the list | 2.8 s; refused |
+| One employee lists or runs a command in another's computer | sees only their own; refused |
+| Idle computers paused; the employee's next command | process still running where it was |
+| Engine pod restarted (upgrade, node drain) | back in 12 s; every employee's files and running processes kept |
+| Security team reads the audit | 43 actions, each with the employee's key; also at `/audit` |
 
 ## What works today
 
@@ -31,7 +73,7 @@ Each line is proven by the scenarios named, run on gVisor on every change.
 - **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, `cairn audit` and a read-only page at `/audit` show it by time, workspace and key, and `cairnd --audit-log` copies it to a file or syslog for your SIEM (G5.7, G5.8).
 - **Never loses work.** Save files, memory and running programs; resume, rewind or copy, on the same server or another after the first is lost (G1, G2, G7.17, G18). Hitting a quota or running out of memory costs processes, not the workspace (G3.2, G3.3).
 
-Not yet: database credentials the agent never holds (today only HTTPS), per-tool control of MCP servers a workspace calls, and many servers sharing workspaces.
+Not yet: credentials owned by each employee (today an admin sets them for all), per-tool control of MCP servers a workspace calls, database credentials the agent never holds (today only HTTPS), and many servers sharing workspaces.
 
 ## How it works
 
@@ -132,7 +174,7 @@ Every download is checked: Cairn's against the release's SHA256SUMS (and its sig
 - Signed releases with a bill of materials ([docs/verify.md](docs/verify.md))
 - Runs on a laptop with Docker (`cairn up`), on a Linux server, or on Kubernetes ([deploy/helm](deploy/helm))
 
-Not yet: usage limits per user and project, a TypeScript SDK. [ROADMAP.md](ROADMAP.md) has the order.
+Not yet: a TypeScript SDK, credentials owned by each employee, and spreading workspaces over many servers. [ROADMAP.md](ROADMAP.md) has the order.
 
 ## Security
 
