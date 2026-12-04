@@ -17,9 +17,21 @@
 
 ---
 
-Cairn is an open-source engine that gives each AI agent a private Linux workspace. The agent can save its workspace at any moment, resume it days later on another server, or copy it to try several ideas at once. It runs on your own servers.
+Cairn is an open-source engine for running AI agents safely inside your own network. Each agent gets a private Linux workspace that reaches only the hosts you allow, uses your credentials without ever holding them, and leaves a record of everything it did. The agent can save its workspace at any moment, resume it days later on another server, or copy it to try several ideas at once.
 
-> **Status: early development.** [The latest release](https://github.com/AQLD/cairn/releases/latest) runs on your laptop (below) and on a single Linux server; expect breaking changes before 1.0. Workspaces run on gVisor: see [docs/compatibility.md](docs/compatibility.md) for the known differences from a regular Linux machine.
+> **Status: early development.** [The latest release](https://github.com/AQLD/cairn/releases/latest) runs on your laptop (below), on a single Linux server (`install.sh --server`) and on Kubernetes as one replica ([deploy/helm](deploy/helm/cairn)); many servers sharing the work is not built yet. Expect breaking changes before 1.0. Workspaces run on gVisor: see [docs/compatibility.md](docs/compatibility.md) for the known differences from a regular Linux machine. What is proven, scenario by scenario, is in [docs/test-plan.md](docs/test-plan.md).
+
+## What works today
+
+Each line is proven by the scenarios named, run on gVisor on every change.
+
+- **Walled off.** Every workspace is a gVisor sandbox with its own kernel, CPU, memory and disk limits; one cannot see or reach another (G3, G8).
+- **Reaches only what you allow.** Network is off by default; switched on, a workspace reaches only an allow-list of names and address ranges, never cloud metadata (G5.4, G15.2).
+- **Uses credentials it never holds.** Secrets are added to outgoing HTTPS requests by the engine; they never land in the workspace, its memory or its saves, and work only for the hosts they are bound to (G5.9, G15.1, [docs/design/secrets.md](docs/design/secrets.md)).
+- **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, `cairn audit` and a read-only page at `/audit` show it by time, workspace and key, and `cairnd --audit-log` copies it to a file or syslog for your SIEM (G5.7, G5.8).
+- **Never loses work.** Save files, memory and running programs; resume, rewind or copy, on the same server or another after the first is lost (G1, G2, G7.17, G18). Hitting a quota or running out of memory costs processes, not the workspace (G3.2, G3.3).
+
+Not yet: database credentials the agent never holds (today only HTTPS), per-tool control of MCP servers a workspace calls, and many servers sharing workspaces.
 
 ## How it works
 
@@ -39,7 +51,7 @@ What a move, a rewind and copies cost on two small real servers, against startin
 - **Try several fixes at once.** Save before a risky step, make copies, let each try a different fix, and keep the winner.
 - **Every one of your users gets their own computer.** Each user's agent runs walled off from everyone else, with a usage limit you set. Hitting the limit saves the work instead of losing it.
 - **Your assistant waits for your answer.** When an agent needs an approval or a password, its computer is saved and switched off until you reply.
-- **Agents that stay inside your walls.** Install it on your own servers, on ordinary virtual machines, and nothing leaves your network.
+- **Agents that stay inside your walls.** Install it on your own servers, ordinary virtual machines or your Kubernetes cluster; an agent reaches your internal APIs with credentials it never sees, and nothing leaves your network that you did not allow.
 
 ## Run it on your laptop
 
