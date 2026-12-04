@@ -20,6 +20,15 @@ and your cluster's storage, network policies and monitoring apply as usual.
 
 ## Install
 
+From a release, without a checkout (each release publishes the chart with its
+version, which is also the engine image it runs):
+
+```sh
+helm install cairn oci://ghcr.io/aqld/charts/cairn --version <X.Y.Z> -n cairn --create-namespace
+```
+
+From a checkout:
+
 ```sh
 helm install cairn deploy/helm/cairn -n cairn --create-namespace
 ```

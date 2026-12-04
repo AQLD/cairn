@@ -31,3 +31,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+
+  chart:
+    # The Helm chart, published with the release's version as both the chart
+    # version and the engine image tag, so
+    #   helm install cairn oci://ghcr.io/aqld/charts/cairn --version X.Y.Z
+    # runs exactly this release without a checkout.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Package and push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=${GITHUB_REF_NAME#v}
+          echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm package deploy/helm/cairn --version "$v" --app-version "$v" -d "$RUNNER_TEMP"
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          helm push "$RUNNER_TEMP/cairn-$v.tgz" "oci://ghcr.io/$owner/charts"
+          echo "helm install cairn oci://ghcr.io/$owner/charts/cairn --version $v" >> "$GITHUB_STEP_SUMMARY"
