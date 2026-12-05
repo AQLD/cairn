@@ -93,7 +93,7 @@ func (sw *secretWorld) startMCP(e *Env) {
 		e.Must(srv.Start())
 		e.T.Cleanup(func() { _ = srv.Process.Kill(); _ = srv.Wait() })
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // a loaded CI host starts Python slowly
 	for _, addr := range []string{sw.allowedIP + ":9443", sw.otherIP + ":9443"} {
 		for {
 			c, err := net.DialTimeout("tcp", addr, time.Second)
@@ -231,7 +231,7 @@ func newSecretWorldRepo(e *Env, value string) *secretWorld {
 	plain := exec.Command("ip", "netns", "exec", world.ns, "python3", "-m", "http.server", "443", "--bind", world.otherIP)
 	e.Must(plain.Start())
 	e.T.Cleanup(func() { _ = plain.Process.Kill(); _ = plain.Wait() })
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // a loaded CI host starts Python slowly
 	for _, addr := range []string{world.allowedIP + ":8443", world.otherIP + ":8443", world.otherIP + ":443"} {
 		for {
 			c, err := net.DialTimeout("tcp", addr, time.Second)
@@ -264,7 +264,7 @@ func call(e *Env, ws, url string, headers map[string]string) (string, bool) {
 	code := "import os, sys, base64, urllib.request\n" +
 		"h = {" + strings.Join(hs, ", ") + "}\n" +
 		"try:\n print(urllib.request.urlopen(urllib.request.Request('" + url + "', headers=h), timeout=10).read().decode())\n" +
-		"except Exception as x:\n print(type(x).__name__, x); sys.exit(1)"
+		"except Exception as x:\n print(type(x).__name__, x, getattr(x, 'read', lambda: b'')().decode(errors='replace')[:300]); sys.exit(1)"
 	// every request through the proxy, the host's loopback included
 	res, err := e.C.Exec(e.Ctx, ws, client.Exec{Command: []string{"env", "-u", "NO_PROXY", "-u", "no_proxy", "python3", "-c", code}, TimeoutMS: 30_000})
 	e.Must(err)
