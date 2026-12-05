@@ -100,6 +100,10 @@ type ExecRequest struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Timeout time.Duration
+	// Purpose, if set, is why a tool ran the command ("sync": cairn run
+	// copying files in or out): recorded with it, so views of the activity
+	// can leave a tool's own plumbing out. The audit keeps every command.
+	Purpose string
 	// TTY, if set, runs the command on a terminal of this size: Stdout is the
 	// terminal's output, and Stdin carries frames (TerminalData,
 	// TerminalResize) rather than raw input.

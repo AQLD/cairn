@@ -22,6 +22,7 @@ func runLog(ctx context.Context, c *client.Client, args []string) (int, error) {
 	kind := fs.String("kind", "", `only this kind (exec, save, file_write, …; "session_*" for a prefix)`)
 	verbose := fs.Bool("v", false, "also show each command's output tail and errors in full")
 	asJSON := fs.Bool("json", false, "print raw events, one JSON object per line")
+	all := fs.Bool("all", false, "also show commands tools run for themselves (cairn run's file syncing)")
 	var ws string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		ws, args = args[0], args[1:]
@@ -33,9 +34,12 @@ func runLog(ctx context.Context, c *client.Client, args []string) (int, error) {
 		ws = fs.Arg(0)
 	}
 	if ws == "" {
-		return 2, errors.New("usage: cairn log WORKSPACE [-f] [-n N] [--kind K] [-v] [--json]")
+		return 2, errors.New("usage: cairn log WORKSPACE [-f] [-n N] [--kind K] [-v] [--json] [--all]")
 	}
 	print := func(ev client.Event) error {
+		if !*all && ev.Data["purpose"] != nil {
+			return nil // a tool's own plumbing; the audit has it
+		}
 		if *asJSON {
 			return json.NewEncoder(os.Stdout).Encode(ev)
 		}

@@ -26,6 +26,8 @@ type ExecRequest struct {
 	Dir       string            `json:"dir,omitempty"`
 	Stdin     string            `json:"stdin,omitempty"`
 	TimeoutMS int64             `json:"timeout_ms,omitempty"`
+	// Purpose: why a tool runs it (letters, at most 32), e.g. "sync"
+	Purpose string `json:"purpose,omitempty"`
 	// Stream returns output as it is produced, as newline-delimited JSON
 	// (application/x-ndjson): one ExecEvent per line, ending with an "exit" event.
 	Stream bool `json:"stream,omitempty"`
@@ -78,7 +80,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	stdout, stderr := &capped{max: maxOutputBytes}, &capped{max: maxOutputBytes}
 	start := time.Now()
 	res, err := s.eng.Exec(r.Context(), r.PathValue("id"), runtime.ExecRequest{
-		Argv: req.Command, Env: req.Env, Dir: req.Dir, Stdin: strings.NewReader(req.Stdin),
+		Argv: req.Command, Env: req.Env, Dir: req.Dir, Stdin: strings.NewReader(req.Stdin), Purpose: req.Purpose,
 		Stdout: stdout, Stderr: stderr, Timeout: timeout,
 	})
 	if err != nil {
@@ -107,7 +109,7 @@ func (s *Server) execStream(w http.ResponseWriter, r *http.Request, req ExecRequ
 	st := &stream{w: w, rc: http.NewResponseController(w)}
 	start := time.Now()
 	res, err := s.eng.Exec(r.Context(), r.PathValue("id"), runtime.ExecRequest{
-		Argv: req.Command, Env: req.Env, Dir: req.Dir, Stdin: strings.NewReader(req.Stdin),
+		Argv: req.Command, Env: req.Env, Dir: req.Dir, Stdin: strings.NewReader(req.Stdin), Purpose: req.Purpose,
 		Stdout: st.writer("stdout"), Stderr: st.writer("stderr"), Timeout: timeout,
 	})
 	if err != nil {

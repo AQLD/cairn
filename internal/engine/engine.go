@@ -919,6 +919,9 @@ func (e *Engine) Exec(ctx context.Context, id string, req ExecRequest) (ExecResu
 	if orig.Dir != "" {
 		data["dir"] = orig.Dir
 	}
+	if p := orig.Purpose; p != "" && len(p) <= 32 && strings.Trim(p, "abcdefghijklmnopqrstuvwxyz_") == "" {
+		data["purpose"] = p
+	}
 	if len(orig.Env) > 0 {
 		keys := make([]string, 0, len(orig.Env))
 		for k := range orig.Env {
