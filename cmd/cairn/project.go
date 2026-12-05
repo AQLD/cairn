@@ -80,30 +80,35 @@ var workspaceFirst = map[string]bool{
 	"pause": true, "rm": true, "log": true,
 }
 
-// resolveDot replaces a "." in the workspace position with the project's
-// workspace (CAIRN_WORKSPACE wins, as it does for `cairn mcp`).
-func resolveDot(cmd string, args []string) ([]string, error) {
-	pos := -1
+// workspacePos is where a command takes its workspace, or -1.
+func workspacePos(cmd string, args []string) int {
 	switch {
 	case workspaceFirst[cmd]:
 		for i, a := range args {
 			if a == "--" {
-				break
+				return -1
 			}
 			if !strings.HasPrefix(a, "-") {
-				pos = i
-				break
+				return i
 			}
 		}
 	case cmd == "session" && len(args) > 1:
-		pos = 1
-	case cmd == "resume" && len(args) == 1 && args[0] == ".":
+		return 1
+	}
+	return -1
+}
+
+// resolveDot replaces a "." in the workspace position with the project's
+// workspace (CAIRN_WORKSPACE wins, as it does for `cairn mcp`).
+func resolveDot(cmd string, args []string) ([]string, error) {
+	if cmd == "resume" && len(args) == 1 && args[0] == "." {
 		sv, err := projectBaseline()
 		if err != nil {
 			return nil, err
 		}
 		return []string{sv}, nil
 	}
+	pos := workspacePos(cmd, args)
 	if pos < 0 || args[pos] != "." {
 		return args, nil
 	}
@@ -307,4 +312,35 @@ while [ $i -lt 50 ] && [ -n "$(find . \( %[2]s \) -prune -o -type f -cnewer %[1]
 	sleep 0.02; touch %[1]s; i=$((i+1))
 done
 sleep 0.03`, mark, pruneArgs(exclude))
+}
+
+// resolveName replaces a workspace's name in the workspace position with its
+// ID (`cairn exec demo -- ls`), so people and agents need not copy IDs. IDs
+// (ws_...) pass as they are; a name two workspaces share is refused with
+// their IDs, never guessed.
+func resolveName(ctx context.Context, c *client.Client, cmd string, args []string) ([]string, error) {
+	pos := workspacePos(cmd, args)
+	if pos < 0 || strings.HasPrefix(args[pos], "ws_") {
+		return args, nil
+	}
+	name := args[pos]
+	list, err := c.ListWorkspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, w := range list {
+		if w.Name == name {
+			ids = append(ids, w.ID)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return args, nil // not a name: let the engine say not_found
+	case 1:
+		out := append([]string{}, args...)
+		out[pos] = ids[0]
+		return out, nil
+	}
+	return nil, fmt.Errorf("%d workspaces are named %q (%s): use an ID", len(ids), name, strings.Join(ids, ", "))
 }

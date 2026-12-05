@@ -181,10 +181,13 @@ func (s *serverInstall) token() string {
 
 // counter starts a background process in a new workspace that writes its
 // pid and a count every 200 ms, and returns the workspace.
+// counter starts a process counting in /root/counter; each count is written
+// beside it and renamed into place, so a read never finds the file emptied
+// between truncate and write (G10.17.2 read "" once on GitHub's runners).
 func (s *serverInstall) counter() string {
 	s.e.T.Helper()
 	ws := s.mustCLI("create")
-	s.mustCLI("exec", ws, "--", "sh", "-c", `nohup sh -c 'i=0; while :; do i=$((i+1)); echo "$$ $i" > /root/counter; sleep 0.2; done' >/dev/null 2>&1 &`)
+	s.mustCLI("exec", ws, "--", "sh", "-c", `nohup sh -c 'i=0; while :; do i=$((i+1)); echo "$$ $i" > /root/counter.new; mv /root/counter.new /root/counter; sleep 0.2; done' >/dev/null 2>&1 &`)
 	time.Sleep(time.Second)
 	return ws
 }

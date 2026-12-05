@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 145 | 2 | 2 |
+| E3 | 147 | 2 | 2 |
 | E4 | 83 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -473,6 +473,9 @@ An operator can install, observe and upgrade Cairn without surprises. Gate: **E4
   - ✅ **G10.17.2** Running the install again upgrades in place, keeping the token, workspaces and their processes · E2 · needs systemd
   - ✅ **G10.17.3** Uninstalling keeps workspaces unless purged; purging leaves nothing · E2 · needs systemd
   - ✅ **G10.17.4** A dry run of the server install changes nothing · E2 · needs systemd
+- 📂 **G10.18** Commands name a workspace by its name · E3
+  - ✅ **G10.18.1** exec and save take a workspace's name · E3
+  - ✅ **G10.18.2** A name two workspaces share is refused, listing both · E3
 - ✅ **G10.16** The engine reports what its data really uses on disk, per workspace · E3
 
 ## G18 Every step can be rewound
