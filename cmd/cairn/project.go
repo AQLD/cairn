@@ -180,7 +180,7 @@ func cmdRun(ctx context.Context, c *client.Client, args []string) (int, error) {
 	// mark the moment before the command, so what it writes can be found
 	mark := fmt.Sprintf("/tmp/.cairn-run-%d", time.Now().UnixNano())
 	if !*noPull {
-		if _, err := c.Exec(ctx, p.Workspace, client.Exec{Command: []string{"sh", "-c", markScript(mark, excludes(exclude))}, Dir: p.Remote}); err != nil {
+		if _, err := c.Exec(ctx, p.Workspace, client.Exec{Command: []string{"sh", "-c", markScript(mark, excludes(exclude))}, Dir: p.Remote, Purpose: "sync"}); err != nil {
 			return 1, err
 		}
 	}
@@ -213,7 +213,7 @@ func pullChanged(ctx context.Context, c *client.Client, p *project, mark string,
 	// project folder, so it means the same on every runtime.
 	script := fmt.Sprintf(`find . \( %s \) -prune -o -type f -cnewer %s -print 2>/dev/null | head -n %d; rm -f %s`,
 		prune, mark, pullMaxFiles+1, mark)
-	res, err := c.Exec(ctx, p.Workspace, client.Exec{Command: []string{"sh", "-c", script}, Dir: p.Remote})
+	res, err := c.Exec(ctx, p.Workspace, client.Exec{Command: []string{"sh", "-c", script}, Dir: p.Remote, Purpose: "sync"})
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E0 | 4 | 0 | 1 |
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
-| E3 | 147 | 2 | 2 |
+| E3 | 149 | 2 | 2 |
 | E4 | 83 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
@@ -460,6 +460,7 @@ An operator can install, observe and upgrade Cairn without surprises. Gate: **E4
   - ✅ **G10.13.5** Session cells, full saves, pauses and wakes are logged · E3 · needs full_save, persistent_processes
   - ✅ **G10.13.6** Secrets are redacted from the activity log · E3
   - ✅ **G10.13.7** Secrets in session cells are redacted from the activity log · E3 · needs persistent_processes
+  - ✅ **G10.13.8** `cairn log` leaves out a tool's own plumbing, which the audit keeps · E3
 - 📂 **G10.14** A developer connects their coding agents with one command · E3
   - ✅ **G10.14.1** `cairn setup` installs the Cairn skill and registers MCP for each agent it finds · E3
   - ✅ **G10.14.2** `cairn setup --project` gives a repository its workspace and tells its agents to use it · E3
@@ -467,6 +468,7 @@ An operator can install, observe and upgrade Cairn without surprises. Gate: **E4
   - ✅ **G10.14.4** `setup --project` starts the workspace from a template that fits the project · E3
   - ✅ **G10.14.5** `setup --project` installs the project's dependencies and saves a clean baseline · E3 · needs isolation
   - ✅ **G10.14.6** `cairn run` copies the files a command wrote back into the project · E3
+  - ✅ **G10.14.7** The project's instructions show its own stack's test command · E3
 - ✅ **G10.15** The CLI installs with one command, checked against the release's checksums · E3
 - 📂 **G10.17** A Linux server runs the engine as a service after one command · E2
   - ✅ **G10.17.1** The server install leaves a running, enabled service that a workspace has been checked on · E2 · needs systemd

@@ -268,6 +268,9 @@ type Exec struct {
 	Dir       string            `json:"dir,omitempty"`
 	Stdin     string            `json:"stdin,omitempty"`
 	TimeoutMS int64             `json:"timeout_ms,omitempty"`
+	// Purpose says why a tool runs the command (e.g. "sync"); `cairn log`
+	// leaves such commands out unless --all. The audit keeps them all.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // ExecResult is how a command ended. Stdout and Stderr hold the exact bytes the

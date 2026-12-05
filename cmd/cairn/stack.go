@@ -33,10 +33,12 @@ type stack struct {
 	marks    []string // any of these at the project's root means this stack
 	deps     []string // files whose content decides the dependencies (hashed)
 	install  func(dir string) string
+	// test is the example command the project's AGENTS.md section gives
+	test string
 }
 
 var stacks = []stack{
-	{name: "node", template: "dev-node", image: "node:22", marks: []string{"package.json"},
+	{name: "node", template: "dev-node", image: "node:22", marks: []string{"package.json"}, test: "npm test",
 		deps: []string{"package.json", "package-lock.json", "npm-shrinkwrap.json"},
 		install: func(dir string) string {
 			if exists(dir, "package-lock.json") || exists(dir, "npm-shrinkwrap.json") {
@@ -44,13 +46,16 @@ var stacks = []stack{
 			}
 			return "npm install --no-fund --no-audit"
 		}},
-	{name: "go", template: "dev-go", image: "golang:1.26", marks: []string{"go.mod"},
+	{name: "go", template: "dev-go", image: "golang:1.26", marks: []string{"go.mod"}, test: "go test ./...",
 		deps:    []string{"go.mod", "go.sum"},
 		install: func(string) string { return "go mod download" }},
-	{name: "rust", template: "dev-rust", image: "rust:1", marks: []string{"Cargo.toml"},
+	{name: "rust", template: "dev-rust", image: "rust:1", marks: []string{"Cargo.toml"}, test: "cargo test",
 		deps:    []string{"Cargo.toml", "Cargo.lock"},
 		install: func(string) string { return "cargo fetch" }},
-	{name: "python", template: "dev-python", image: "python:3.12",
+	// "python3 -m pytest", not "pytest": it puts the project's root on the
+	// import path, so tests import the project's packages without a
+	// conftest.py (plain pytest failed that way in an agent's first run)
+	{name: "python", template: "dev-python", image: "python:3.12", test: "python3 -m pytest -q",
 		marks: []string{"requirements.txt", "pyproject.toml", "setup.py", "Pipfile"},
 		deps:  []string{"requirements.txt", "requirements-dev.txt", "pyproject.toml", "setup.py", "setup.cfg"},
 		install: func(dir string) string {

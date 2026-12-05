@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"github.com/AQLD/cairn/client"
 	"io"
 	"os"
 	"os/exec"
@@ -386,6 +387,60 @@ func init() {
 		// what to install is still named for the agent
 		if agents := m.readAbs(filepath.Join(node, "AGENTS.md")); !strings.Contains(agents, "cairn run -- npm install") {
 			e.T.Fatalf("AGENTS.md for a node project with --no-install:\n%s", agents)
+		}
+	})
+
+	register("G10.14.7", func(e *Env) {
+		projectTemplate(e, "dev-node")
+		projectTemplate(e, "dev-python")
+		m := newDevMachine(e)
+		for _, c := range []struct{ name, file, content, want string }{
+			{"web", "package.json", `{"name":"web"}`, "cairn run -- npm test"},
+			// python3 -m pytest puts the project's root on the import path:
+			// plain pytest cannot import the project's packages without a
+			// conftest.py, which an agent's first run hit
+			{"billing", "requirements.txt", "pytest\n", "cairn run -- python3 -m pytest -q"},
+			{"svc", "go.mod", "module svc\n", "cairn run -- go test ./..."},
+			{"notes", "", "", "cairn run -- make test"},
+		} {
+			repo := m.repo(c.name)
+			if c.file != "" {
+				e.Must(os.WriteFile(filepath.Join(repo, c.file), []byte(c.content), 0o644))
+			}
+			m.mustCairn(repo, "setup", "--project", "--no-install")
+			if agents := m.readAbs(filepath.Join(repo, "AGENTS.md")); !strings.Contains(agents, "`"+c.want+"`") || strings.Contains(agents, "cairn run -- pytest -q") {
+				e.T.Fatalf("AGENTS.md for %s should show %q:\n%s", c.name, c.want, agents)
+			}
+		}
+	})
+
+	register("G10.13.8", func(e *Env) {
+		projectTemplate(e, "dev-python")
+		m := newDevMachine(e)
+		repo := m.repo("tidy")
+		m.mustCairn(repo, "setup", "--project", "--no-install")
+		m.mustCairn(repo, "run", "--", "echo", "the agent's command")
+		log := m.mustCairn(repo, "log", ".")
+		if !strings.Contains(log, "the agent's command") {
+			e.T.Fatalf("cairn log lost the command cairn run ran:\n%s", log)
+		}
+		if strings.Contains(log, ".cairn-run-") {
+			e.T.Fatalf("cairn log shows cairn run's own file syncing:\n%s", log)
+		}
+		if all := m.mustCairn(repo, "log", ".", "--all"); !strings.Contains(all, ".cairn-run-") {
+			e.T.Fatalf("cairn log --all hides cairn run's syncing:\n%s", all)
+		}
+		// the audit keeps every command, plumbing included, marked as such
+		evs, err := e.C.Audit(e.Ctx, "", client.EventQuery{Kind: "exec", Limit: 1000})
+		e.Must(err)
+		synced := 0
+		for _, ev := range evs {
+			if ev.Data["purpose"] == "sync" {
+				synced++
+			}
+		}
+		if synced == 0 {
+			e.T.Fatal("the audit has no record of cairn run's syncing")
 		}
 	})
 

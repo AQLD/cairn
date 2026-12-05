@@ -333,7 +333,7 @@ func setupProject(ctx context.Context, c *client.Client, agents []codingAgent, o
 	if !o.instructions {
 		return nil
 	}
-	block := instructionsBlock(remote, installCmd, ready && o.install && installCmd != "")
+	block := instructionsBlock(remote, installCmd, testExample(kind), ready && o.install && installCmd != "")
 	msg, err := upsertBlock(filepath.Join(dir, "AGENTS.md"), block, true)
 	if err != nil {
 		return err
@@ -372,7 +372,15 @@ const (
 	blockEnd   = "<!-- cairn:end -->"
 )
 
-func instructionsBlock(remote, installCmd string, installed bool) string {
+// testExample is the command the instructions show for running the tests.
+func testExample(st *stack) string {
+	if st != nil && st.test != "" {
+		return st.test
+	}
+	return "make test"
+}
+
+func instructionsBlock(remote, installCmd, test string, installed bool) string {
 	deps := ""
 	switch {
 	case installCmd != "" && installed:
@@ -385,7 +393,7 @@ func instructionsBlock(remote, installCmd string, installed bool) string {
 
 This project has a Cairn workspace: a Linux sandbox that can be saved, rewound and copied. Run builds, tests, installs and servers there, not on this machine.
 
-- ` + "`cairn run -- COMMAND`" + ` copies local edits in and runs in ` + remote + ` (e.g. ` + "`cairn run -- pytest -q`" + `).
+- ` + "`cairn run -- COMMAND`" + ` copies local edits in and runs in ` + remote + ` (e.g. ` + "`cairn run -- " + test + "`" + `).
 ` + deps + `- ` + "`cairn save . --full`" + ` before risky steps and after each working milestone; ` + "`cairn saves .`" + ` then ` + "`cairn resume SAVE`" + ` to rewind instead of repairing by hand; ` + "`cairn resume .`" + ` returns to the clean baseline.
 - ` + "`cairn copy SAVE --count N`" + ` to try several approaches at once.
 - ` + "`cairn log .`" + ` shows what has run. The cairn skill and MCP tools have the details.
