@@ -110,7 +110,7 @@ commands:
   mcp install CLIENT [--project] [--write]
                                           register Cairn with claude, cursor, codex, vscode, windsurf or goose
 
-In a project set up with "cairn setup --project", "." names its workspace: cairn exec . -- make
+A workspace is named by its ID or its name (cairn exec demo -- ls). In a project set up with "cairn setup --project", "." names its workspace: cairn exec . -- make
 
 environment:
   CAIRN_ENDPOINT  engine URL (default: from the config cairn up writes, else http://127.0.0.1:7420)
@@ -175,6 +175,9 @@ func execStream(ctx context.Context, c *client.Client, ws string, req client.Exe
 func run(ctx context.Context, c *client.Client, cmd string, args []string) (int, error) {
 	args, err := resolveDot(cmd, args)
 	if err != nil {
+		return 2, err
+	}
+	if args, err = resolveName(ctx, c, cmd, args); err != nil {
 		return 2, err
 	}
 	switch cmd {

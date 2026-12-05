@@ -465,6 +465,11 @@ var Catalog = []Scenario{
 					{ID: "G10.17.3", Title: "Uninstalling keeps workspaces unless purged; purging leaves nothing", Proves: "cairn-uninstall.sh removes the service and binaries and keeps the data, so a reinstall brings back a workspace and its process; --purge then removes data, settings, gVisor, mounts and itself.", Milestone: E2, Needs: []Need{NeedSystemd}},
 					{ID: "G10.17.4", Title: "A dry run of the server install changes nothing", Proves: "--dry-run checks and downloads but writes no binary, setting, unit or data and starts nothing.", Milestone: E2, Needs: []Need{NeedSystemd}},
 				}},
+			{ID: "G10.18", Title: "Commands name a workspace by its name", Proves: "People and agents use the name they gave a workspace in every command, without copying IDs, and a name two workspaces share is never guessed.", Milestone: E3,
+				Children: []Scenario{
+					{ID: "G10.18.1", Title: "exec and save take a workspace's name", Proves: "`cairn exec demo` and `cairn save demo` act on the workspace named demo, as its ID does.", Milestone: E3},
+					{ID: "G10.18.2", Title: "A name two workspaces share is refused, listing both", Proves: "With two workspaces named twin, `cairn exec twin` fails and lists both IDs instead of picking one.", Milestone: E3},
+				}},
 			{ID: "G10.16", Title: "The engine reports what its data really uses on disk, per workspace", Proves: "Allocated bytes, not apparent sizes (a sparse 10 GB workspace that stores 30 MB counts as 30 MB), per workspace largest first, plus saves, templates and the space left, so `cairn status` and `cairn doctor` can warn before the disk fills and name leftover copies (dogfooding used 31 GB in an evening).", Milestone: E3},
 		},
 	},
