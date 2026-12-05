@@ -203,6 +203,7 @@ func (p *proxy) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if msg := p.refuseHost(host); msg != "" {
+		p.e.noteRefused(p.ws, p.spec.User, host, "proxy")
 		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
@@ -248,6 +249,7 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 		host = h
 	}
 	if msg := p.refuseHost(host); msg != "" {
+		p.e.noteRefused(p.ws, p.spec.User, host, "proxy")
 		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
@@ -258,6 +260,7 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 	mcp := p.mcpServerFor(scheme, target, r.URL.EscapedPath())
 	if mcp == nil && p.mcpHost(host) && (p.egress == nil || !hostAllowed(*p.egress, host)) {
 		// reachable only for its declared MCP endpoint
+		p.e.noteRefused(p.ws, p.spec.User, host+r.URL.EscapedPath(), "proxy")
 		http.Error(w, "cairn proxy: "+host+" is reachable from this workspace only at its MCP endpoint", http.StatusForbidden)
 		return
 	}
@@ -265,7 +268,7 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request, scheme, target s
 	if err != nil {
 		var refused errSecretRefused
 		if errors.As(err, &refused) {
-			p.e.note(context.WithoutCancel(r.Context()), p.ws, "secret_refused",
+			p.e.note(p.e.asOwner(context.WithoutCancel(r.Context()), p.ws), p.ws, "secret_refused",
 				fmt.Sprintf("secret %s refused for %s: not one of its hosts", refused.name, host), nil, map[string]any{"secret": refused.name, "host": host, "user": p.spec.User})
 			http.Error(w, fmt.Sprintf("cairn proxy: secret %s may not be sent to %s", refused.name, host), http.StatusForbidden)
 			return
@@ -337,7 +340,7 @@ func (p *proxy) noteCall(r *http.Request, host string, status int, values map[st
 	if p.spec.User != "" {
 		data["user"] = p.spec.User
 	}
-	p.e.note(context.WithoutCancel(r.Context()), p.ws, "secret_call",
+	p.e.note(p.e.asOwner(context.WithoutCancel(r.Context()), p.ws), p.ws, "secret_call",
 		fmt.Sprintf("%s %s%s → %d (with %s)", r.Method, host, path, status, strings.Join(said, ", ")), nil, data)
 }
 

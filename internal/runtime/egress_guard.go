@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,6 +29,10 @@ type egressGuard struct {
 
 	mu      sync.Mutex
 	learned map[netip.Addr]time.Time // addresses opened by DNS answers, until
+
+	// refused is told each name refused; swapped on every start, like the
+	// proxy's handler, so it is always the engine's current one
+	refused atomic.Pointer[func(string)]
 }
 
 // learnMin and learnMax bound how long an address from a DNS answer stays
@@ -148,6 +153,9 @@ func (g *egressGuard) answer(q []byte) []byte {
 	}
 	if !g.eg.Allows(name) {
 		g.log.Info("egress: name not allowed", "name", name)
+		if f := g.refused.Load(); f != nil && *f != nil {
+			(*f)(strings.TrimSuffix(name, "."))
+		}
 		return dnsRefuse(q)
 	}
 	resp, err := g.forward(q)

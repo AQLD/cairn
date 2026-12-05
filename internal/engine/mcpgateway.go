@@ -396,5 +396,5 @@ func (p *proxy) noteMCP(r *http.Request, s *MCPServer, c *mcpCall, status, why s
 	if status == "refused" {
 		err = fmt.Errorf("%s", why)
 	}
-	p.e.note(r.Context(), p.ws, "mcp_call", summary, err, data)
+	p.e.note(p.e.asOwner(r.Context(), p.ws), p.ws, "mcp_call", summary, err, data)
 }
