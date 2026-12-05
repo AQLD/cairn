@@ -226,3 +226,118 @@ func init() {
 		}
 	})
 }
+
+// backends: the engine reads users' credentials from a folder of files, a
+// HashiCorp Vault (KV v2) and AWS Secrets Manager, each a fake here, as well
+// as Kubernetes (userCredentials).
+type backends struct {
+	dir   string
+	vault map[string]map[string]string // "agents/alice" -> key -> value
+	aws   map[string]string            // secret ID -> SecretString
+	mu    sync.Mutex
+}
+
+func credentialBackends(e *Env) (*secretWorld, *backends) {
+	e.T.Helper()
+	b := &backends{dir: e.T.TempDir(), vault: map[string]map[string]string{}, aws: map[string]string{}}
+	vault := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Vault-Token") != "s.engine" {
+			http.Error(w, "permission denied", http.StatusForbidden)
+			return
+		}
+		b.mu.Lock()
+		data, ok := b.vault[strings.TrimPrefix(r.URL.Path, "/v1/secret/data/")]
+		b.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"data": data}})
+	}))
+	e.T.Cleanup(vault.Close)
+	aws := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Amz-Target") != "secretsmanager.GetSecretValue" || !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKIAENGINE/") {
+			http.Error(w, `{"__type":"UnrecognizedClientException"}`, http.StatusBadRequest)
+			return
+		}
+		var in struct{ SecretId string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		b.mu.Lock()
+		v, ok := b.aws[in.SecretId]
+		b.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.secretsmanager#ResourceNotFoundException"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"SecretString": v})
+	}))
+	e.T.Cleanup(aws.Close)
+	sources := creds.NewSources(time.Minute)
+	sources.Add("file", &creds.Files{Dir: b.dir})
+	sources.Add("vault", &creds.Vault{Addr: vault.URL, Token: "s.engine", Client: vault.Client()})
+	sources.Add("aws-sm", &creds.AWSSecrets{AccessKey: "AKIAENGINE", SecretKey: "engine-secret", Endpoint: aws.URL, Client: aws.Client()})
+	w := newSecretWorld(e)
+	world := e.configure
+	e.configure = func(c *engine.Config) {
+		world(c)
+		c.Credentials = sources
+	}
+	withAuth(e)
+	return w, b
+}
+
+// aliceSends gives alice GITHUB_TOKEN at ref, makes her a workspace and
+// returns what the test server received from it.
+func aliceSends(e *Env, w *secretWorld, ref, value string) string {
+	e.T.Helper()
+	_, err := e.C.SetCredential(e.Ctx, "alice@corp.example", "GITHUB_TOKEN", ref, []string{w.allowedIP})
+	e.Must(err)
+	app, _ := keyClient(e, "company-app", "write")
+	ws, err := app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "alice", User: "alice@corp.example", Secrets: []string{"GITHUB_TOKEN"}})
+	e.Must(err)
+	if strings.Contains(e.Sh(ws.ID, `printf %s "$GITHUB_TOKEN"`), value) {
+		e.T.Fatal("the workspace holds the token")
+	}
+	return sentWith(e, w, ws.ID)
+}
+
+func init() {
+	register("G5.13.6", func(e *Env) {
+		w, b := credentialBackends(e)
+		value := secretValue()
+		e.Must(os.MkdirAll(filepath.Join(b.dir, "alice"), 0o700))
+		e.Must(os.WriteFile(filepath.Join(b.dir, "alice", "github"), []byte(value+"\n"), 0o600))
+		if got := aliceSends(e, w, "file://alice/github", value); !strings.Contains(got, sha("Bearer "+value)) {
+			e.T.Fatalf("the file's token was not sent: %s", got)
+		}
+		// a reference out of the folder is refused when it is set
+		for _, bad := range []string{"file://../../etc/shadow", "file:///etc/shadow"} {
+			if _, err := e.C.SetCredential(e.Ctx, "bob@corp.example", "X", bad, []string{w.allowedIP}); err == nil {
+				e.T.Fatalf("%s accepted", bad)
+			}
+		}
+	})
+
+	register("G5.13.7", func(e *Env) {
+		w, b := credentialBackends(e)
+		value := secretValue()
+		b.mu.Lock()
+		b.vault["agents/alice"] = map[string]string{"github_token": value}
+		b.mu.Unlock()
+		if got := aliceSends(e, w, "vault://secret/agents/alice#github_token", value); !strings.Contains(got, sha("Bearer "+value)) {
+			e.T.Fatalf("Vault's token was not sent: %s", got)
+		}
+	})
+
+	register("G5.13.8", func(e *Env) {
+		w, b := credentialBackends(e)
+		value := secretValue()
+		b.mu.Lock()
+		b.aws["agents/alice"] = `{"github_token":"` + value + `"}`
+		b.mu.Unlock()
+		if got := aliceSends(e, w, "aws-sm://eu-west-1/agents/alice#github_token", value); !strings.Contains(got, sha("Bearer "+value)) {
+			e.T.Fatalf("AWS Secrets Manager's token was not sent: %s", got)
+		}
+	})
+}

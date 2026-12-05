@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 145 | 2 | 2 |
-| E4 | 77 | 1 | 1 |
+| E4 | 80 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -270,6 +270,9 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.13.3** Cairn stores references, never values · E4 · needs network_control, in_process
   - ✅ **G5.13.4** Changing the Secret changes what the agent sends · E4 · needs network_control, in_process
   - ✅ **G5.13.5** Every use is audited: which credential, whose, from which workspace, to which host · E4 · needs network_control, in_process
+  - ✅ **G5.13.6** Credentials kept as files on any install · E4 · needs network_control, in_process
+  - ✅ **G5.13.7** Credentials read from HashiCorp Vault · E4 · needs network_control, in_process
+  - ✅ **G5.13.8** Credentials read from AWS Secrets Manager · E4 · needs network_control, in_process
 
 ## G6 A save is never lost or silently broken
 

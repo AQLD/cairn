@@ -60,7 +60,7 @@ commands:
                                           create a workspace (from a template)
   secret set NAME --host HOST...          store a secret (value read from stdin; sent only to those hosts)
   secret ls | secret rm NAME              list (never values) or delete secrets
-  credential set NAME --user U --ref k8s://NS/SECRET/KEY --host H...
+  credential set NAME --user U --ref REF --host H...   REF: k8s://NS/SECRET/KEY, file://PATH, vault://MOUNT/PATH#KEY, aws-sm://REGION/ID[#KEY]
                                           a user's own credential: where it is kept, never its value (admin)
   credential ls [--user U] | credential rm NAME --user U
   diagnostics [-o FILE]                   a bundle for bug reports: facts, never workspace contents (admin)
@@ -459,7 +459,7 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		case len(args) >= 2 && args[0] == "set":
 			fs := flag.NewFlagSet("credential set", flag.ContinueOnError)
 			user := fs.String("user", "", "the company's user the credential belongs to")
-			ref := fs.String("ref", "", "where it is kept, e.g. k8s://NAMESPACE/SECRET/KEY")
+			ref := fs.String("ref", "", "where it is kept: k8s://NAMESPACE/SECRET/KEY, file://PATH (under the engine's credentials folder), vault://MOUNT/PATH#KEY or aws-sm://REGION/SECRET_ID[#KEY]")
 			var hosts stringList
 			fs.Var(&hosts, "host", "a host it may be sent to (github.com, *.atlassian.net, an IPv4 range); repeat it")
 			if err := fs.Parse(args[2:]); err != nil {
@@ -494,7 +494,7 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			}
 			return 0, c.DeleteCredential(ctx, *user, args[1])
 		default:
-			return 2, errors.New("usage: cairn credential set NAME --user U --ref k8s://NS/SECRET/KEY --host HOST... | credential ls [--user U] | credential rm NAME --user U")
+			return 2, errors.New("usage: cairn credential set NAME --user U --ref REF --host HOST... | credential ls [--user U] | credential rm NAME --user U")
 		}
 
 	case "secret":
