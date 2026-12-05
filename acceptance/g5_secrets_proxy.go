@@ -71,10 +71,42 @@ srv.serve_forever()
 
 type secretWorld struct {
 	*egressNet
-	logs     map[string]string // address → file of the headers it received
-	hostOnly string            // an HTTPS server on the host's loopback, trusted by the proxy
-	repo     string            // a bare git repository the servers share, if any
-	mcpLogs  map[string]string // address → file of the MCP calls its server on :9443 received
+	logs                   map[string]string // address → file of the headers it received
+	hostOnly               string            // an HTTPS server on the host's loopback, trusted by the proxy
+	repo                   string            // a bare git repository the servers share, if any
+	mcpLogs                map[string]string // address → file of the MCP calls its server on :9443 received (startMCP)
+	dir, certFile, keyFile string
+}
+
+// startMCP starts the test MCP server on both addresses (port 9443): only
+// the MCP gateway's scenarios need it, and every server a world runs is
+// load on a busy test host.
+func (sw *secretWorld) startMCP(e *Env) {
+	e.T.Helper()
+	script := filepath.Join(sw.dir, "mcp.py")
+	e.Must(os.WriteFile(script, []byte(mcpTestServer), 0o644))
+	for _, ip := range []string{sw.allowedIP, sw.otherIP} {
+		mlog := filepath.Join(sw.dir, ip+".mcp.log")
+		e.Must(os.WriteFile(mlog, nil, 0o644))
+		sw.mcpLogs[ip] = mlog
+		srv := exec.Command("ip", "netns", "exec", sw.ns, "python3", script, sw.certFile, sw.keyFile, ip, mlog)
+		e.Must(srv.Start())
+		e.T.Cleanup(func() { _ = srv.Process.Kill(); _ = srv.Wait() })
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for _, addr := range []string{sw.allowedIP + ":9443", sw.otherIP + ":9443"} {
+		for {
+			c, err := net.DialTimeout("tcp", addr, time.Second)
+			if err == nil {
+				c.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				e.T.Fatalf("test MCP server %s did not start: %v", addr, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 }
 
 // mcpTestServer is a small MCP server (streamable HTTP, JSON-RPC over POST)
@@ -168,9 +200,7 @@ func newSecretWorldRepo(e *Env, value string) *secretWorld {
 	ca.issueFor(e, certFile, keyFile, world.allowedIP, world.otherIP)
 	script := filepath.Join(dir, "echo.py")
 	e.Must(os.WriteFile(script, []byte(tlsEchoServer), 0o644))
-	sw := &secretWorld{egressNet: world, logs: map[string]string{}, mcpLogs: map[string]string{}}
-	mcpScript := filepath.Join(dir, "mcp.py")
-	e.Must(os.WriteFile(mcpScript, []byte(mcpTestServer), 0o644))
+	sw := &secretWorld{egressNet: world, logs: map[string]string{}, mcpLogs: map[string]string{}, dir: dir, certFile: certFile, keyFile: keyFile}
 	if value != "" {
 		sw.repo = makeBareRepo(e, dir)
 	}
@@ -196,19 +226,13 @@ func newSecretWorldRepo(e *Env, value string) *secretWorld {
 		srv := exec.Command("ip", args...)
 		e.Must(srv.Start())
 		e.T.Cleanup(func() { _ = srv.Process.Kill(); _ = srv.Wait() })
-		mlog := filepath.Join(dir, ip+".mcp.log")
-		e.Must(os.WriteFile(mlog, nil, 0o644))
-		sw.mcpLogs[ip] = mlog
-		msrv := exec.Command("ip", "netns", "exec", world.ns, "python3", mcpScript, certFile, keyFile, ip, mlog)
-		e.Must(msrv.Start())
-		e.T.Cleanup(func() { _ = msrv.Process.Kill(); _ = msrv.Wait() })
 	}
 	// a plain server on 443 too, to prove a direct connection gets nowhere
 	plain := exec.Command("ip", "netns", "exec", world.ns, "python3", "-m", "http.server", "443", "--bind", world.otherIP)
 	e.Must(plain.Start())
 	e.T.Cleanup(func() { _ = plain.Process.Kill(); _ = plain.Wait() })
 	deadline := time.Now().Add(10 * time.Second)
-	for _, addr := range []string{world.allowedIP + ":8443", world.otherIP + ":8443", world.otherIP + ":443", world.allowedIP + ":9443", world.otherIP + ":9443"} {
+	for _, addr := range []string{world.allowedIP + ":8443", world.otherIP + ":8443", world.otherIP + ":443"} {
 		for {
 			c, err := net.DialTimeout("tcp", addr, time.Second)
 			if err == nil {

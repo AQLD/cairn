@@ -20,6 +20,7 @@ const mcpArgValue = "quarterly-plan-do-not-log"
 func mcpWorkspace(e *Env) (w *secretWorld, ws *client.Workspace, token string) {
 	e.T.Helper()
 	w, kube := userCredentials(e, time.Minute)
+	w.startMCP(e)
 	token = secretValue()
 	kube.set("agents", "alice-tickets", "token", token)
 	_, err := e.C.SetCredential(e.Ctx, "alice@corp.example", "MCP_TOKEN", "k8s://agents/alice-tickets/token", []string{w.allowedIP})
