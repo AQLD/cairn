@@ -33,7 +33,7 @@ type Credential struct {
 
 func (e *Engine) needCredentials() error {
 	if e.cfg.Credentials == nil {
-		return fmt.Errorf("%w: this engine has no credential backend (it reads Kubernetes Secrets when it runs in Kubernetes)", ErrUnsupported)
+		return fmt.Errorf("%w: this engine has no credential backend: it reads Kubernetes Secrets when it runs in Kubernetes, files from its credentials folder (cairnd --credentials-dir, default /etc/cairn/credentials), HashiCorp Vault when VAULT_ADDR is set, and AWS Secrets Manager with AWS keys in its environment", ErrUnsupported)
 	}
 	return nil
 }

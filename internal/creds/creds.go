@@ -4,11 +4,18 @@
 //
 // A reference names a backend by its scheme:
 //
-//	k8s://NAMESPACE/SECRET/KEY   a key of a Kubernetes Secret (the engine's
-//	                             service account reads it; External Secrets
-//	                             Operator fills it from Vault, AWS, Azure or GCP)
+//	k8s://NAMESPACE/SECRET/KEY      a key of a Kubernetes Secret (the engine's
+//	                                service account reads it; External Secrets
+//	                                Operator fills it from Vault, AWS, Azure or GCP)
+//	file://PATH                     a file under the engine's credentials folder
+//	                                (any install; Vault Agent, CSI drivers and
+//	                                systemd credentials write such files)
+//	vault://MOUNT/PATH#KEY          a key of a HashiCorp Vault KV v2 secret
+//	aws-sm://REGION/SECRET_ID[#KEY] an AWS Secrets Manager secret, or a key of
+//	                                a JSON one
 //
-// Other backends (Vault, AWS Secrets Manager) plug in as more schemes.
+// Each engine offers the schemes it can reach (cmd/cairnd); more plug in as
+// Sources.
 package creds
 
 import (

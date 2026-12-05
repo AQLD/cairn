@@ -74,7 +74,24 @@ restoreState: false
 # The engine's service account may get Secrets in `namespace` only.
 credentials:
   enabled: true
-  namespace: ""      # default: the release's namespace
+  namespace: ""      # k8s:// references: default the release's namespace
+  # file:// references: a Secret mounted as the engine's credentials folder
+  # (file://KEY for each key of the Secret).
+  filesSecret: ""
+  # vault:// references: HashiCorp Vault KV v2.
+  vault:
+    addr: ""         # e.g. https://vault.internal:8200
+    tokenSecret: ""  # a Secret with key "token" holding the engine's Vault token
+    namespace: ""    # Vault Enterprise namespace
+  # aws-sm:// references: AWS Secrets Manager, with keys of their own (a
+  # Secret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY), separate from
+  # the save store's.
+  aws:
+    existingSecret: ""
+
+# More environment for the engine, e.g. VAULT_CACERT or
+# AWS_ENDPOINT_URL_SECRETS_MANAGER (a list of EnvVar).
+extraEnv: []
 
 # How long deleted saves can be undeleted before they are purged.
 retention: 168h

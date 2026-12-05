@@ -7,6 +7,7 @@ import (
 	"net"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AQLD/cairn/client"
@@ -27,11 +28,30 @@ type egressNet struct {
 	ns                 string // the network namespace the servers run in
 }
 
+// egressNets are the subnets (10.251.N) of the test worlds now running: two
+// scenarios whose names hash alike must not share addresses, or one's
+// requests reach the other's servers (G5.13.5 and G5.13.6 did).
+var egressNets = struct {
+	sync.Mutex
+	used map[uint32]bool
+}{used: map[uint32]bool{}}
+
 func newEgressNet(e *Env) *egressNet {
 	e.T.Helper()
 	h := fnv.New32a()
 	h.Write([]byte(e.T.Name()))
 	n := h.Sum32() % 200
+	egressNets.Lock()
+	for tries := 0; egressNets.used[n]; tries++ {
+		if tries == 200 {
+			egressNets.Unlock()
+			e.T.Fatal("all 200 test subnets in use")
+		}
+		n = (n + 1) % 200
+	}
+	egressNets.used[n] = true
+	egressNets.Unlock()
+	e.T.Cleanup(func() { egressNets.Lock(); delete(egressNets.used, n); egressNets.Unlock() })
 	ns, hostIf, nsIf := fmt.Sprintf("cairn-t%d", n), fmt.Sprintf("ct%dh", n), fmt.Sprintf("ct%dn", n)
 	base := fmt.Sprintf("10.251.%d", n)
 	hostIP, allowed, other := base+".1", base+".2", base+".3"

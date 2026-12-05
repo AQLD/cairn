@@ -50,6 +50,7 @@ func run() error {
 	tlsKey := flag.String("tls-key", os.Getenv("CAIRN_TLS_KEY"), "private key for --tls-cert (PEM; env CAIRN_TLS_KEY)")
 	retention := flag.Duration("retention", engine.DefaultRetention, "how long deleted saves can be undeleted before they are purged")
 	credTTL := flag.Duration("credentials-ttl", 30*time.Second, "how long a user's credential fetched from its backend is reused; a rotation applies within this")
+	credentialsDir := flag.String("credentials-dir", "", "a folder of users' credentials as files, for file:// references (default "+defaultCredentialsDir+" if it exists); anything that keeps secrets as files works: Vault Agent, secrets-store CSI drivers, systemd credentials")
 	auditLog := flag.String("audit-log", os.Getenv("CAIRN_AUDIT_LOG"), `also write every recorded action, one JSON line each, to this file (appended; rotate with copytruncate) or to "syslog", for a SIEM (env CAIRN_AUDIT_LOG)`)
 	keepSaves := flag.Int("keep-saves", engine.DefaultKeepSaves, "pruning keeps each workspace's newest N saves (0: no count limit)")
 	keepSavesFor := flag.Duration("keep-saves-for", engine.DefaultKeepSavesFor, "pruning keeps saves younger than this (0: no age limit); with both 0, nothing is pruned")
@@ -141,13 +142,38 @@ func run() error {
 		return err
 	}
 	defer closeStream()
-	// users' credentials: references to Kubernetes Secrets when running in a
-	// cluster (the chart grants the service account read on one namespace)
-	var credSources *creds.Sources
+	// users' credentials: Cairn keeps references; each backend the engine can
+	// reach adds a scheme
+	credSources := creds.NewSources(*credTTL)
+	var backends []string
 	if k8s, err := creds.InCluster(); err == nil {
-		credSources = creds.NewSources(*credTTL)
-		credSources.Add("k8s", k8s)
-		log.Info("users' credentials read from Kubernetes Secrets", "api", k8s.API)
+		credSources.Add("k8s", k8s) // the chart grants the service account read on one namespace
+		backends = append(backends, "k8s")
+	}
+	credDir := *credentialsDir
+	if credDir == "" {
+		if fi, err := os.Stat(defaultCredentialsDir); err == nil && fi.IsDir() {
+			credDir = defaultCredentialsDir
+		}
+	}
+	if credDir != "" {
+		credSources.Add("file", &creds.Files{Dir: credDir})
+		backends = append(backends, "file ("+credDir+")")
+	}
+	if v, err := creds.VaultFromEnv(); err != nil {
+		return err
+	} else if v != nil {
+		credSources.Add("vault", v)
+		backends = append(backends, "vault ("+v.Addr+")")
+	}
+	if a := creds.AWSSecretsFromEnv(); a != nil {
+		credSources.Add("aws-sm", a)
+		backends = append(backends, "aws-sm")
+	}
+	if len(backends) == 0 {
+		credSources = nil
+	} else {
+		log.Info("users' credentials", "backends", strings.Join(backends, ", "))
 	}
 	eng, err := engine.Open(ctx, engine.Config{Credentials: credSources, AuditStream: stream, SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL})
 	if err != nil {
@@ -400,3 +426,7 @@ func mustAbs(p string) string {
 	}
 	return abs
 }
+
+// defaultCredentialsDir holds users' credentials as files on a server
+// install (install.sh --server keeps its settings in /etc/cairn).
+const defaultCredentialsDir = "/etc/cairn/credentials"

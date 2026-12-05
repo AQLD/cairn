@@ -82,6 +82,38 @@ spec:
                   name: {{ .Values.saveStore.existingSecret }}
                   key: AWS_SECRET_ACCESS_KEY
             {{- end }}
+            {{- with .Values.credentials.vault }}
+            {{- if .addr }}
+            - name: VAULT_ADDR
+              value: {{ .addr | quote }}
+            {{- if .namespace }}
+            - name: VAULT_NAMESPACE
+              value: {{ .namespace | quote }}
+            {{- end }}
+            {{- if .tokenSecret }}
+            - name: VAULT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .tokenSecret }}
+                  key: token
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.credentials.aws.existingSecret }}
+            - name: CAIRN_CREDENTIALS_AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.credentials.aws.existingSecret }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: CAIRN_CREDENTIALS_AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.credentials.aws.existingSecret }}
+                  key: AWS_SECRET_ACCESS_KEY
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - name: api
               containerPort: 7420
@@ -102,9 +134,20 @@ spec:
             - name: templates
               mountPath: /templates-in
               readOnly: true
+            {{- if .Values.credentials.filesSecret }}
+            - name: credentials
+              mountPath: /etc/cairn/credentials
+              readOnly: true
+            {{- end }}
       volumes:
         - name: templates
           emptyDir: {}
+        {{- if .Values.credentials.filesSecret }}
+        - name: credentials
+          secret:
+            secretName: {{ .Values.credentials.filesSecret }}
+            defaultMode: 0400
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
