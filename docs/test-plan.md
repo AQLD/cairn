@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 145 | 2 | 2 |
-| E4 | 80 | 1 | 1 |
+| E4 | 83 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
