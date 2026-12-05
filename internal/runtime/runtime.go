@@ -75,6 +75,10 @@ type Spec struct {
 	Egress []string
 	// Env is added to every command's environment (and process 1's).
 	Env map[string]string
+	// EgressRefused, when set, is told each name a workspace with an
+	// allow-list asked for and was refused (called from the guard's own
+	// goroutine; it must not block).
+	EgressRefused func(name string) `json:"-"`
 	// Proxy, when set, is the workspace's HTTP(S) proxy (secrets,
 	// docs/design/secrets.md): the runtime serves it on the workspace's
 	// host-side address, points HTTP(S)_PROXY at it, and drops direct

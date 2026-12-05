@@ -186,13 +186,19 @@ func init() {
 		sc.waitFor(e, "shell=")
 		out := sc.String()
 		kept, shell := field(out, "kept="), field(out, "shell=")
-		if !pidRunning(e, ws.ID, shell) || runningCount(e, ws.ID, "sleep 600") == 0 {
-			e.T.Fatal("the shell or its job is not running before the terminal closes: nothing to check")
+		// the shell prints its PID, then starts the job: on a loaded host
+		// that takes a moment (as in G19.3.3)
+		deadline := time.Now().Add(10 * time.Second)
+		for !pidRunning(e, ws.ID, shell) || runningCount(e, ws.ID, "sleep 600") == 0 {
+			if time.Now().After(deadline) {
+				e.T.Fatal("the shell or its job is not running before the terminal closes: nothing to check")
+			}
+			time.Sleep(200 * time.Millisecond)
 		}
 		// the hang-up never reaches the workspace
 		e.Failpoints.Enable(failpoint.TerminalCloseLost, errors.New("lost"))
 		e.Must(t.Close())
-		deadline := time.Now().Add(15 * time.Second)
+		deadline = time.Now().Add(15 * time.Second)
 		for pidRunning(e, ws.ID, shell) {
 			if time.Now().After(deadline) {
 				e.T.Fatalf("15 s after its terminal closed (the close lost on its way in), its shell %s still runs", shell)

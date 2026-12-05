@@ -84,7 +84,7 @@ Each employee's own credentials and internal MCP tools, on the same kind of clus
 Each line is proven by the scenarios named, run on gVisor on every change.
 
 - **Walled off.** Every workspace is a gVisor sandbox with its own kernel, CPU, memory and disk limits; one cannot see or reach another (G3, G8).
-- **Reaches only what you allow.** Network is off by default; switched on, a workspace reaches only an allow-list of names and address ranges, never cloud metadata (G5.4, G15.2).
+- **Reaches only what you allow.** Network is off by default; switched on, a workspace reaches only an allow-list of names and address ranges, never cloud metadata, and what it tried to reach and was refused is in the audit (G5.4, G15.2).
 - **Uses credentials it never holds.** Secrets are added to outgoing HTTPS requests by the engine; they never land in the workspace, its memory or its saves, and work only for the hosts they are bound to (G5.9, G15.1, [docs/design/secrets.md](docs/design/secrets.md)).
 - **Acts as its employee.** Each workspace belongs to one of your users; their own credentials stay where you keep secrets (Kubernetes Secrets, HashiCorp Vault, AWS Secrets Manager, or files that Vault Agent or a CSI driver writes), Cairn keeps only a reference, and a workspace uses its own user's credentials, never anyone else's (G5.12, G5.13).
 - **Calls only the MCP tools you allow.** A workspace reaches only the internal MCP servers declared for it, and on each only the tools on its list; other tools are refused and hidden, and every call is recorded (G5.11, [docs/design/mcp-gateway.md](docs/design/mcp-gateway.md)).

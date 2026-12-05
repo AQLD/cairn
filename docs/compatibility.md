@@ -22,6 +22,10 @@ A few tools look up their own hostname at start (some Java and Hadoop setups, `h
 
 **What to do:** point them at `localhost`, or add the name yourself (`echo "127.0.1.1 $(hostname)" >> /etc/hosts`); once the workspace has written the file, Cairn leaves it alone.
 
+### Refused connections by address are not recorded
+
+The audit records each name a workspace looked up and was refused by its allow-list, and each request its proxy turned away (`egress_refused`, with the workspace's user and owning key). A connection straight to an IP address, with no name looked up, is dropped by the firewall without a record.
+
 ### Connections to the outside do not survive a move
 
 A full save keeps processes and their connections inside the workspace (loopback TCP, Unix sockets). Connections to hosts outside the workspace are not: they can fail when a full save is resumed, and always do when it resumes on another server or is copied (a copy has a new IP address, and the remote side has moved on).

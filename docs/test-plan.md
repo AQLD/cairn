@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 38 | 1 | 1 |
 | E3 | 145 | 2 | 2 |
-| E4 | 80 | 1 | 1 |
+| E4 | 83 | 1 | 1 |
 | E5 | 2 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
@@ -222,6 +222,8 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.4.2** A name off the list does not resolve · E4 · needs network_control, in_process
   - ✅ **G5.4.3** An address no allowed name led to is unreachable · E4 · needs network_control, in_process
   - ✅ **G5.4.4** Resumes, copies and engine restarts keep the allow-list · E4 · needs network_control, in_process
+  - ✅ **G5.4.5** A name refused by the allow-list is on record · E4 · needs network_control, in_process
+  - ✅ **G5.4.6** A request the proxy refuses is on record, with whose workspace it was · E4 · needs network_control, in_process
 - ⏳ **G5.5** A fresh server runs its first workspace within five minutes · E3 · needs linux_bench
 - 📂 **G5.6** The API can be served over TLS · E3
   - ✅ **G5.6.1** The engine serves its API over HTTPS · E3 · needs in_process
@@ -241,6 +243,7 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.8.4** An operator reads a day's actions by time, workspace and key, as a table, CSV or JSON lines · E4 · needs in_process
   - ✅ **G5.8.5** Every recorded action is also streamed for a SIEM · E4 · needs in_process
   - ✅ **G5.8.6** A security lead reads the audit in a browser · E4 · needs in_process
+  - ✅ **G5.8.7** What a workspace does on its own is on record under the key that owns it · E4 · needs network_control, in_process
 - 📂 **G5.9** Secrets reach a workspace without landing on its disk or in its saves · E4 · needs network_control
   - ✅ **G5.9.1** A secret bound to a host is used on requests to it · E4 · needs network_control, in_process
   - ✅ **G5.9.2** No save or copy contains a secret's value · E4 · needs network_control, in_process

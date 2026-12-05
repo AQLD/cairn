@@ -208,6 +208,7 @@ type Engine struct {
 	quotaDone    chan struct{}
 	stopOwners   context.CancelFunc
 	ownerDone    chan struct{}
+	refused      refusals // when each workspace was last recorded refused a host (refused.go)
 }
 
 // Spec is the part of a workspace the caller chooses.
@@ -2544,6 +2545,10 @@ func (e *Engine) runtimeSpec(w *store.Workspace) (runtime.Spec, error) {
 		}
 	}
 	rs := runtime.Spec{ID: w.ID, Hostname: w.ID, RootDir: e.rootDir(w.ID), Limits: spec.Limits, Network: spec.Network, Egress: effectiveEgress(spec), Docker: spec.Docker}
+	if len(rs.Egress) > 0 {
+		id, user := w.ID, spec.User
+		rs.EgressRefused = func(name string) { go e.noteRefused(id, user, name, "dns") }
+	}
 	if len(spec.Secrets) > 0 || len(spec.MCP) > 0 {
 		h, err := e.proxyHandler(w.ID, spec)
 		if err != nil {

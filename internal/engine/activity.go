@@ -238,3 +238,18 @@ func ended(code int, timedOut bool) string {
 	}
 	return fmt.Sprintf("exit %d", code)
 }
+
+// asOwner is ctx acting as the key that owns workspace ws: what a workspace
+// does on its own (requests through its proxy, MCP calls, refused
+// connections) is on record under the key whose workspace did it, as the
+// actions of an API request are under that request's key.
+func (e *Engine) asOwner(ctx context.Context, ws string) context.Context {
+	if c, ok := CallerOf(ctx); ok && c.KeyID != "" {
+		return ctx
+	}
+	w, err := e.store.GetWorkspace(context.WithoutCancel(ctx), ws)
+	if err != nil || w.Owner == "" {
+		return ctx
+	}
+	return WithCaller(ctx, Caller{KeyID: w.Owner})
+}

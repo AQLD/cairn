@@ -1248,6 +1248,7 @@ func dnsRules(spec Spec) [][]string {
 // guardLocked returns the workspace's allow-list guard, made on first use.
 func (r *Runsc) guardLocked(spec Spec) (*egressGuard, error) {
 	if g := r.guards[spec.ID]; g != nil {
+		g.refused.Store(&spec.EgressRefused)
 		return g, nil
 	}
 	eg, err := ParseEgress(spec.Egress)
@@ -1264,6 +1265,7 @@ func (r *Runsc) guardLocked(spec Spec) (*egressGuard, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 	g := &egressGuard{eg: eg, chain: egressChain(spec), listen: hostIP + ":53", upstream: up, log: log.With("workspace", spec.ID), learned: map[netip.Addr]time.Time{}}
+	g.refused.Store(&spec.EgressRefused)
 	if r.guards == nil {
 		r.guards = map[string]*egressGuard{}
 	}
