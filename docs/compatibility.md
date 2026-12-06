@@ -26,6 +26,19 @@ A few tools look up their own hostname at start (some Java and Hadoop setups, `h
 
 The audit records each name a workspace looked up and was refused by its allow-list, and each request its proxy turned away (`egress_refused`, with the workspace's user and owning key). A connection straight to an IP address, with no name looked up, is dropped by the firewall without a record.
 
+### A full save resumes only on a CPU with the same features
+
+A full save holds running processes, and a process may already be using its
+CPU's instructions (AVX, AVX-512, and so on). gVisor therefore refuses to
+restore a full save on a server whose CPU lacks a feature the saving CPU had
+(`incompatible FeatureSet: missing features: …`): moving from a newer or
+larger CPU to an older one fails, the other way round works. Quick saves hold
+files only and resume anywhere.
+
+**What to do:** give servers that move or copy workspaces between them the
+same CPU model or family (one machine type in a cloud), or move with a quick
+save and start the programs again.
+
 ### Connections to the outside do not survive a move
 
 A full save keeps processes and their connections inside the workspace (loopback TCP, Unix sockets). Connections to hosts outside the workspace are not: they can fail when a full save is resumed, and always do when it resumes on another server or is copied (a copy has a new IP address, and the remote side has moved on).
