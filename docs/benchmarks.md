@@ -50,6 +50,47 @@ In each case the agent gets back the exact state it left, including the web
 app still running with its data in memory; starting over gets it a fresh
 install and has to start the app again.
 
+### Cairn v0.6.0 (2026-12-05)
+
+The same two mini PCs and session, both servers upgraded to v0.6.0 with
+`install.sh --server` (settings, token and bucket kept). Four runs; medians,
+range in brackets:
+
+| | v0.6.0 | Starting over |
+| --- | --- | --- |
+| **Full save** | 4.1 s (4.0–5.8) | – |
+| **Move** to another server after losing the first | 12.4 s (8.8–32.9) | 34.3 s |
+| **Rewind** after a destructive command | 7.0 s (4.7–9.6) | same |
+| **3 copies** | 14.4 s (12.6–17.3) | 49.2 s, three in parallel |
+
+The save reached the bucket 5.4 s after it was taken; creating the
+workspace took 0.7 s and the setup 33.6 s. Saves and copies match v0.4.0's;
+moves and rewinds spread as the caveats below describe. The 32.9 s move was
+the first restore after the upgrade restarted server B: with its caches cold,
+extracting the save took 14.8 s and starting the sandbox 10.8 s, against
+5.4 s and 0.3 s in the next run. Without it the move's median is 12.0 s.
+
+## A company on one machine (preview)
+
+What a platform team does for its employees, on a Kubernetes test cluster
+(kind) on one desktop PC: an AMD Ryzen 5 9600X (6 cores), 32 GB, NVMe SSD,
+Ubuntu 24.04, kernel 7.0. Everything from the v0.6.0 release: the CLI, the
+Helm chart (`oci://ghcr.io/aqld/charts/cairn`, nothing set) and the engine
+image. A rerun on cloud VMs, with their type and cost, is coming.
+
+| Step | Result |
+| --- | --- |
+| `helm install` to a ready engine | 25.6 s |
+| A computer for each of five employees' agents | 0.2–0.3 s each |
+| An agent installs a package from an allowed site; a site off the list | 2.1 s; refused |
+| One employee lists or runs a command in another's computer | sees only their own; refused |
+| Four idle computers paused; the employee's next command | 107 MiB freed; the agent's process still counting |
+| Engine pod restarted (upgrade, node drain) | back in 11.7 s; files and running processes kept |
+| Alice's and Bob's tokens in Kubernetes Secrets; each one's agent calls a test service | each sends only their own; workspaces hold placeholders; no token in Cairn's data |
+| Bob's key asks for a workspace as Alice | refused |
+| An agent calls an allowed tool, a tool off its list, and an MCP server not given to it | answered with its owner's token; refused, never reaching the server; unreachable |
+| The audit | 44 actions by 5 keys; every credential use and tool call with the key and user it belongs to |
+
 ## Hardware and software
 
 - Two mini PCs, each an Intel Celeron J4125 (4 cores, 2.0 GHz, no AVX),
@@ -84,6 +125,12 @@ install and has to start the app again.
   A real agent re-deriving its steps takes longer and costs model tokens.
 - The time spent waiting for server A's claim to run out (`--lease-ttl`) is not
   part of the move: it is how long the server is given to come back.
+- **A full save moves only to a CPU with at least the same features.** A save
+  taken on the Ryzen above did not restore on the Celerons: gVisor refused it
+  (`incompatible FeatureSet: missing features: avx, avx2, fma, …`), since the
+  running programs may already use those instructions. Servers that trade
+  full saves need the same CPU features (docs/compatibility.md); quick saves
+  (files) move anywhere.
 
 ## Reproduce
 
