@@ -106,6 +106,11 @@ func fsyncOnFullVolume(e *Env, tmplTar string, share bool) (bool, string) {
 		e.T.Log("this kernel would hide failed writes from fsync on a shared template: the engine copies templates instead")
 	}
 
+	// flush first: a write the workspace made (its sandbox starting, say) still
+	// in the page cache would meet the full volume on its way out, break the
+	// workspace's disk and get the dd refused before it runs, so the scenario
+	// would compare refusals instead of what fsync reports
+	run(e, "sync")
 	run(e, "sh", "-c", "dd if=/dev/zero of="+filepath.Join(mnt, "filler")+" bs=1M 2>/dev/null; sync; true")
 	freeBefore := volumeFree(mnt)
 	res, err := e.C.Exec(e.Ctx, ws.ID, client.Exec{Command: []string{"sh", "-c", "dd if=/dev/urandom of=" + deltaDir + "/inside.bin bs=1M count=64 conv=fsync"}, TimeoutMS: 60_000})
@@ -267,6 +272,7 @@ func init() {
 
 		shared, sharedSays := fsyncOnFullVolume(e, tmplTar, true)
 		copied, copySays := fsyncOnFullVolume(e, tmplTar, false)
+		e.T.Logf("shared template: %s; copy: %s", sharedSays, copySays)
 		switch {
 		case !shared && copied:
 			e.T.Fatalf("a failed write passed fsync on a shared template but not on a copy: shared %s; copy %s", sharedSays, copySays)
