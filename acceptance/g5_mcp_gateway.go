@@ -19,17 +19,46 @@ const mcpArgValue = "quarterly-plan-do-not-log"
 // server at the allowed address, carrying her own MCP_TOKEN (G5.13).
 func mcpWorkspace(e *Env) (w *secretWorld, ws *client.Workspace, token string) {
 	e.T.Helper()
+	w, ws, token, _ = mcpWorkspaceApp(e)
+	return w, ws, token
+}
+
+// mcpWorkspaceApp is mcpWorkspace, also returning the company app's client
+// that made the workspace.
+func mcpWorkspaceApp(e *Env) (w *secretWorld, ws *client.Workspace, token string, app *client.Client) {
+	e.T.Helper()
 	w, kube := userCredentials(e, time.Minute)
 	w.startMCP(e)
 	token = secretValue()
 	kube.set("agents", "alice-tickets", "token", token)
 	_, err := e.C.SetCredential(e.Ctx, "alice@corp.example", "MCP_TOKEN", "k8s://agents/alice-tickets/token", []string{w.allowedIP})
 	e.Must(err)
-	app, _ := keyClient(e, "company-app", "write")
+	app, _ = keyClient(e, "company-app", "write")
 	ws, err = app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "alice", User: "alice@corp.example",
-		MCP: []client.MCPServer{{Name: "tickets", URL: "https://" + w.allowedIP + ":9443/mcp", Tools: []string{"search_tickets", "get_ticket"}, Secret: "MCP_TOKEN"}}})
+		MCP: []client.MCPServer{ticketsServer(w, "search_tickets", "get_ticket")}})
 	e.Must(err)
-	return w, ws, token
+	return w, ws, token, app
+}
+
+// ticketsServer is the test MCP server at the allowed address with these
+// tools, carrying alice's MCP_TOKEN.
+func ticketsServer(w *secretWorld, tools ...string) client.MCPServer {
+	return client.MCPServer{Name: "tickets", URL: "https://" + w.allowedIP + ":9443/mcp", Tools: tools, Secret: "MCP_TOKEN"}
+}
+
+// callTool calls a tool from inside the workspace: true if the server
+// answered it, false if the proxy refused it (anything else fails).
+func callTool(e *Env, w *secretWorld, ws, tool string) bool {
+	e.T.Helper()
+	out, _ := rpc(e, ws, "https://"+w.allowedIP+":9443/mcp", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"`+tool+`","arguments":{}}}`, "application/json")
+	switch {
+	case strings.Contains(out, "called "+tool):
+		return true
+	case strings.Contains(out, "-32001"):
+		return false
+	}
+	e.T.Fatalf("calling %s: %s", tool, out)
+	return false
 }
 
 // rpc posts a JSON-RPC body from inside the workspace, as an MCP client

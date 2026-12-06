@@ -1,6 +1,6 @@
 # Policy: the platform team grants access, in a file kept in git
 
-Status: G5.14.1–5 and G5.14.7–9 built. G5.14.6 (changing a workspace's MCP servers is checked) follows with `PUT /v1/workspaces/{id}/mcp` (G5.11.7).
+Status: G5.14.1–9 built.
 
 ## The problem
 
@@ -93,7 +93,7 @@ The chart turns the file into a ConfigMap (`<release>-cairn-policy`, as JSON), m
 | create | the request: allow-list, open network, MCP servers and tools, credentials, Docker, limits |
 | copy | the source workspace's settings, which every copy gets: no key copies its way into a workspace it could not have made |
 | resume with adopt | the adopted workspace's settings from its save |
-| changing a workspace's MCP servers | the new list (G5.14.6, with G5.11.7) |
+| changing a workspace's MCP servers (`PUT /v1/workspaces/{id}/mcp`) | the new list (G5.14.6) |
 | resume (rewind) of a workspace this engine knows | not checked: it changes no setting |
 
 A refusal is `403 forbidden`, naming what was refused and which entry refused it, and is in the audit as `policy_refused` with the key and the operation. Nothing is made.

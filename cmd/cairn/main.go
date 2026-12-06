@@ -67,6 +67,8 @@ commands:
   audit [--since 24h] [--workspace WS] [--key ID] [--kind K] [--last N] [--format table|csv|jsonl]
                                           who did what, across workspaces (admin)
   key create NAME [--scope read|write|admin] [--own [--user U]]  an API key for one caller (token shown once)
+  set-mcp WS [--mcp NAME=URL --mcp-tools NAME:T1,T2 [--mcp-secret NAME:CRED]]...
+                                          change a workspace's MCP servers and tools (next request on)
   key ls | key rm ID                      list or revoke API keys
   apply -f FILE [--diff] [--yes]           apply the platform team's policy: what each key's and user's workspaces may get (admin)
   policy                                  the policy in force, as YAML
@@ -787,6 +789,32 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 
 	case "preview":
 		return runPreview(ctx, c, args)
+
+	case "set-mcp":
+		// the workspace's MCP servers and tools from its next request on;
+		// with no --mcp, none (its network stays limited)
+		if len(args) < 1 {
+			return 2, errors.New("usage: cairn set-mcp WORKSPACE [--mcp NAME=URL --mcp-tools NAME:T1,T2 [--mcp-secret NAME:CRED]]...")
+		}
+		fs := flag.NewFlagSet("set-mcp", flag.ContinueOnError)
+		var mcpURLs, mcpTools, mcpSecrets stringList
+		fs.Var(&mcpURLs, "mcp", "an MCP server it may use, NAME=URL; repeat it")
+		fs.Var(&mcpTools, "mcp-tools", "the tools it may call on one, NAME:tool1,tool2 (NAME:* for all)")
+		fs.Var(&mcpSecrets, "mcp-secret", "the credential its requests carry, NAME:CREDENTIAL (one the workspace was made with)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2, err
+		}
+		mcp, err := parseMCP(mcpURLs, mcpTools, mcpSecrets)
+		if err != nil {
+			return 2, err
+		}
+		ws, err := c.SetMCP(ctx, args[0], mcp)
+		if err != nil {
+			return 1, err
+		}
+		for _, s := range ws.MCP {
+			fmt.Printf("%s %s %s\n", s.Name, s.URL, strings.Join(s.Tools, ","))
+		}
 
 	case "pause":
 		if len(args) != 1 {

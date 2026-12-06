@@ -170,6 +170,11 @@ func (e *Engine) proxyHandler(id string, spec Spec) (http.Handler, error) {
 		return nil, fmt.Errorf("workspace proxy CA: %w", err)
 	}
 	p := &proxy{e: e, ws: id, spec: spec, caCert: cert, caKey: key, leaves: map[string]*tls.Certificate{}}
+	if spec.MCPGateway || len(spec.MCP) > 0 {
+		// as recorded when this sandbox started, unless SetMCP has already
+		// put a newer list there (it records before it stores)
+		e.liveMCP.LoadOrStore(id, spec.MCP)
+	}
 	if eg := effectiveEgress(spec); len(eg) > 0 {
 		eg, err := runtime.ParseEgress(eg)
 		if err != nil {

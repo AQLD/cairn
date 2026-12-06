@@ -215,6 +215,8 @@ type Engine struct {
 	stopQuota    context.CancelFunc
 	stopPolicy   context.CancelFunc
 	policyMu     sync.Mutex // one apply at a time (policy.go)
+	specMu       sync.Mutex // one change to a workspace's recorded spec at a time
+	liveMCP      sync.Map   // workspace ID → []MCPServer its proxy checks (SetMCP)
 	quotaDone    chan struct{}
 	stopOwners   context.CancelFunc
 	ownerDone    chan struct{}
@@ -245,6 +247,9 @@ type Spec struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// MCP servers it may use, and their tools (mcpgateway.go).
 	MCP []MCPServer `json:"mcp,omitempty"`
+	// MCPGateway: made with MCP servers, so its network stays limited to its
+	// allow-list and declared servers even if the list is emptied later.
+	MCPGateway bool `json:"mcp_gateway,omitempty"`
 }
 
 // Workspace is what the engine reports about a workspace.
@@ -729,7 +734,7 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 		}
 		templateSize = t.Size
 	}
-	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker, User: req.User, Labels: req.Labels, MCP: req.MCP}
+	spec := Spec{Limits: req.Limits, Network: req.Network, Template: template, Egress: req.Egress, Secrets: req.Secrets, Quota: req.Quota, Docker: req.Docker, User: req.User, Labels: req.Labels, MCP: req.MCP, MCPGateway: len(req.MCP) > 0}
 	if len(spec.Secrets) > 0 {
 		spec.Placeholders = map[string]string{}
 		for _, name := range spec.Secrets {
@@ -2611,7 +2616,7 @@ func (e *Engine) runtimeSpec(w *store.Workspace) (runtime.Spec, error) {
 		id, user := w.ID, spec.User
 		rs.EgressRefused = func(name string) { go e.noteRefused(id, user, name, "dns") }
 	}
-	if len(spec.Secrets) > 0 || len(spec.MCP) > 0 {
+	if len(spec.Secrets) > 0 || len(spec.MCP) > 0 || spec.MCPGateway {
 		h, err := e.proxyHandler(w.ID, spec)
 		if err != nil {
 			return runtime.Spec{}, err
@@ -2697,7 +2702,7 @@ func newID(prefix string) string {
 // workspace with MCP servers and no allow-list, one that matches nothing, so
 // that only the declared servers (through the proxy) are reachable.
 func effectiveEgress(spec Spec) []string {
-	if len(spec.MCP) > 0 && len(spec.Egress) == 0 {
+	if (len(spec.MCP) > 0 || spec.MCPGateway) && len(spec.Egress) == 0 {
 		return []string{mcpNone}
 	}
 	return spec.Egress

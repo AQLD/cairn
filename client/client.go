@@ -646,6 +646,18 @@ func (c *Client) SetQuota(ctx context.Context, id string, q Quota) (*Workspace, 
 	return &out, c.do(ctx, http.MethodPut, "/v1/workspaces/"+url.PathEscape(id)+"/quota", q, &out)
 }
 
+// SetMCP replaces the MCP servers a workspace may use and the tools on each,
+// from its next request on, without restarting it. Only a workspace made
+// with MCP servers can change them; a server's secret must be one it was
+// made with; the key's policy must allow the new list.
+func (c *Client) SetMCP(ctx context.Context, id string, servers []MCPServer) (*Workspace, error) {
+	if servers == nil {
+		servers = []MCPServer{}
+	}
+	var out Workspace
+	return &out, c.do(ctx, http.MethodPut, "/v1/workspaces/"+url.PathEscape(id)+"/mcp", map[string]any{"mcp": servers}, &out)
+}
+
 func (c *Client) DeleteTemplate(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/templates/"+url.PathEscape(name), nil, nil)
 }

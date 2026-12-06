@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 39 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
-| E4 | 99 | 1 | 1 |
+| E4 | 104 | 1 | 1 |
 | E5 | 3 | 2 | 0 |
 | later | 0 | 2 | 0 |
 
@@ -264,6 +264,11 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.11.2** A tool off the list is refused and never reaches the server · E4 · needs network_control, in_process
   - ✅ **G5.11.3** tools/list shows only the allowed tools · E4 · needs network_control, in_process
   - ✅ **G5.11.4** Undeclared servers, and declared ones around the proxy, are unreachable · E4 · needs network_control, in_process
+  - 📂 **G5.11.7** Declarations belong to the workspace, and change without a restart · E4
+    - ✅ **G5.11.7.1** Declarations survive an engine restart · E4 · needs network_control, in_process
+    - ✅ **G5.11.7.2** A copy gets the declarations · E4 · needs network_control, in_process
+    - ✅ **G5.11.7.3** A rewind keeps the current declarations · E4 · needs network_control, in_process
+    - ✅ **G5.11.7.4** A change applies from the next request, without a restart · E4 · needs network_control, in_process
 - 📂 **G5.12** Each employee's agent acts as that employee · E4
   - ✅ **G5.12.1** Workspaces carry their user and the app's labels, and are found by them · E4 · needs in_process
   - ✅ **G5.12.2** A key bound to a user makes workspaces for that user only · E4 · needs in_process
@@ -283,6 +288,7 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.14.3** Copy and adopt are checked like create · E4 · needs in_process
   - ✅ **G5.14.4** New keys get no Docker and no "*" tools unless the policy grants them · E4 · needs in_process
   - ✅ **G5.14.5** No key can apply or read the policy · E4 · needs in_process
+  - ✅ **G5.14.6** Changing a workspace's MCP servers is checked like create · E4 · needs network_control, in_process
   - ✅ **G5.14.7** Limits come from the policy, and flags cannot raise them · E4 · needs in_process
   - ✅ **G5.14.8** cairn apply shows the diff, records who applied what, and the same file changes nothing · E4 · needs in_process
   - ✅ **G5.14.9** With a policy file, the file is the only way · E4 · needs in_process
