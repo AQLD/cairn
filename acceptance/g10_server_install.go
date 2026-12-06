@@ -59,6 +59,9 @@ func newServerInstall(e *Env) *serverInstall {
 	real, err := filepath.EvalSymlinks(runsc)
 	e.Must(err)
 	e.Must(os.Symlink(real, filepath.Join(s.gvisor, release, "runsc")))
+	// as if this installer had put it there (G10.17.5 is the case where
+	// it was there before)
+	e.Must(os.WriteFile(filepath.Join(s.gvisor, ".installed-by-cairn"), []byte(release+"\n"), 0o644))
 	e.T.Cleanup(func() {
 		_ = exec.Command("systemctl", "disable", "--now", s.service).Run()
 		_ = os.Remove(filepath.Join(s.unitDir, s.service+".service"))
@@ -299,6 +302,30 @@ func init() {
 		e.Must(err)
 		if strings.Contains(string(mounts), s.data) {
 			e.T.Fatalf("mounts under %s left after --purge", s.data)
+		}
+	})
+
+	register("G10.17.5", func(e *Env) {
+		s := newServerInstall(e)
+		// gVisor was on this host before Cairn (installed by hand, or for
+		// something else): it stays when Cairn is purged
+		e.Must(os.Remove(filepath.Join(s.gvisor, ".installed-by-cairn")))
+		s.release("v0.0.1-test")
+		s.mustInstall("v0.0.1-test")
+		release := runscRelease(e)
+		uninstall := filepath.Join(s.bin, "cairn-uninstall.sh")
+		if out, err := exec.CommandContext(e.Ctx, uninstall, "--purge").CombinedOutput(); err != nil {
+			e.T.Fatalf("uninstall --purge: %v\n%s", err, out)
+		}
+		for _, p := range []string{filepath.Join(s.gvisor, release, "runsc"), filepath.Join(s.bin, "runsc")} {
+			if _, err := os.Stat(p); err != nil {
+				e.T.Fatalf("%s removed by --purge, though Cairn did not install it: %v", p, err)
+			}
+		}
+		for _, p := range []string{s.data, s.etc, filepath.Join(s.bin, "cairnd")} {
+			if _, err := os.Stat(p); err == nil {
+				e.T.Fatalf("%s left after --purge", p)
+			}
 		}
 	})
 

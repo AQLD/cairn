@@ -264,6 +264,9 @@ install_gvisor() {
 			[ -x "$part/runsc" ] || die "gVisor $runsc_release archive has no runsc (left in $part)"
 			chmod 755 "$part"
 			mv "$part" "$dir"
+			# what this installer put here, and so what the uninstaller may
+			# remove: a gVisor that was here already belongs to someone else
+			echo "$runsc_release" >>"$gvisor/.installed-by-cairn"
 		fi
 	fi
 	run ln -sfn "$dir/runsc" "$bindir/runsc"
@@ -342,7 +345,8 @@ write_uninstall() {
 	cat >"$u.new" <<EOF
 #!/bin/sh
 # Removes the Cairn engine service and its binaries. Workspaces, saves and
-# settings stay unless --purge, which deletes $data, $etc and gVisor too.
+# settings stay unless --purge, which deletes $data, $etc and the gVisor
+# releases this installer put in $gvisor (one that was there before stays).
 set -eu
 [ "\$(id -u)" = 0 ] || { echo "run as root: sudo \$0 \$*" >&2; exit 1; }
 purge=0
@@ -351,11 +355,26 @@ purge=0
 systemctl disable --now $service >/dev/null 2>&1 || true
 rm -f $unitdir/$service.service
 systemctl daemon-reload
-rm -f $bindir/cairnd $bindir/cairn-init $bindir/cairn $bindir/runsc
+rm -f $bindir/cairnd $bindir/cairn-init $bindir/cairn
+# runsc only if it points at a gVisor release this installer put there
+mine=$gvisor/.installed-by-cairn
+case "\$(readlink $bindir/runsc 2>/dev/null)" in
+$gvisor/*/runsc)
+	rel=\$(basename "\$(dirname "\$(readlink $bindir/runsc)")")
+	grep -qx "\$rel" "\$mine" 2>/dev/null && rm -f $bindir/runsc ;;
+esac
 if [ \$purge = 1 ]; then
 	# anything still mounted under the data folder first, deepest first
 	awk -v d=$data 'index(\$2, d) == 1 {print \$2}' /proc/mounts | sort -r | while read -r m; do umount -l "\$m" || true; done
-	rm -rf $data $etc $gvisor
+	rm -rf $data $etc
+	if [ -f "\$mine" ]; then
+		while read -r rel; do
+			case "\$rel" in "" | . | .. | */*) continue ;; esac
+			rm -rf "$gvisor/\$rel"
+		done <"\$mine"
+		rm -f "\$mine"
+		rmdir $gvisor 2>/dev/null || true
+	fi
 	rm -f "\$0"
 	echo "Cairn removed, with every workspace and save." >&2
 else
