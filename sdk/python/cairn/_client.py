@@ -24,7 +24,7 @@ from typing import IO, Any, Iterable, Iterator, Optional, Sequence, Union
 
 from . import __version__
 from ._errors import CairnError, CommandFailed, ConnectionFailed, TooManyRequests, from_response
-from ._types import Event, ExecResult, Info, Limits, OutputCallback, RunResult, Save, SaveDiff, Session, Template, Workspace
+from ._types import Event, ExecResult, Info, Limits, OutputCallback, Preview, RunResult, Save, SaveDiff, Session, Template, Workspace
 
 Content = Union[bytes, str, IO[bytes], "os.PathLike[str]"]
 
@@ -259,6 +259,16 @@ class Client:
         with its processes. Pausing a paused or stopped workspace does nothing."""
         d = self._json("POST", f"/v1/workspaces/{_q(workspace_id)}/pause", safe=True)
         return Workspace._from(d, self)
+
+    def create_preview(self, workspace_id: str, port: int, ttl: Optional[float] = None) -> Preview:
+        """Makes a link that opens port inside the workspace in a browser (a dev
+        server, an app the agent built), valid for ttl seconds (default 8 hours,
+        at most 7 days). Nothing needs to listen yet. Whoever holds the URL can
+        open that port until it expires."""
+        body: dict = {"port": port}
+        if ttl:
+            body["ttl_seconds"] = int(ttl)
+        return Preview._from(self._json("POST", f"/v1/workspaces/{_q(workspace_id)}/previews", body))
 
     def delete_workspace(self, workspace_id: str) -> None:
         """Deletes the workspace (its saves are kept) and stops its commands."""

@@ -314,6 +314,8 @@ func (e *Env) has(n spec.Need) (bool, string) {
 		return caps.NetworkControl, "runtime " + e.Info.Runtime + " cannot control networking"
 	case spec.NeedTerminal:
 		return caps.Terminal, "runtime " + e.Info.Runtime + " has no terminals"
+	case spec.NeedPreview:
+		return caps.Preview, "runtime " + e.Info.Runtime + " cannot reach a workspace's ports"
 	case spec.NeedPersistent:
 		return caps.PersistentProcesses, "runtime " + e.Info.Runtime + " does not keep processes between commands"
 	case spec.NeedSharedTemplates:

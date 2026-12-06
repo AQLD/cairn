@@ -121,7 +121,8 @@ func init() {
 		Name: "exec",
 		Description: "Runs a shell command (sh -c) in the workspace and returns its exit code and output. Use it for installs, builds, " +
 			"tests and git. Processes keep running between calls: set background=true for servers and watchers, then keep " +
-			"calling exec against them. A non-zero exit is reported, not raised. Long output is cut to its start and end: " +
+			"calling exec against them; add preview=PORT to get a link that opens the server in the user's browser (it works " +
+			"for servers on localhost; give the user the link). A non-zero exit is reported, not raised. Long output is cut to its start and end: " +
 			"redirect it to a file and read_file the part you need.",
 		InputSchema: props([]string{"command"}, map[string][2]string{
 			"workspace":   {"string", wsArg},
@@ -129,6 +130,7 @@ func init() {
 			"cwd":         {"string", "Working folder inside the workspace. Default /."},
 			"timeout_sec": {"integer", "Stop the command after this many seconds. Default 300."},
 			"background":  {"boolean", "Start the command detached (servers, watchers) and return at once with its pid and log file."},
+			"preview":     {"integer", "A port the command serves on: also return a link that opens it in the user's browser (8 hours; anyone with the link can open it)."},
 		}),
 		run: runExec,
 	})
@@ -544,6 +546,7 @@ func runExec(ctx context.Context, s *Server, args json.RawMessage) (toolResult, 
 		Cwd        string `json:"cwd"`
 		TimeoutSec int64  `json:"timeout_sec"`
 		Background bool   `json:"background"`
+		Preview    int    `json:"preview"`
 	}
 	if err := decode(args, &a); err != nil {
 		return toolResult{}, err
@@ -572,7 +575,8 @@ func runExec(ctx context.Context, s *Server, args json.RawMessage) (toolResult, 
 		if r.ExitCode != 0 {
 			return text("Could not start it (exit code %d): %s", r.ExitCode, clip(r.Stderr, maxOutput, "")), nil
 		}
-		return text("Started in the background: pid %s, output in %s (read it with exec \"tail -n 50 %s\").", strings.TrimSpace(r.Stdout), logf, logf), nil
+		msg := fmt.Sprintf("Started in the background: pid %s, output in %s (read it with exec \"tail -n 50 %s\").", strings.TrimSpace(r.Stdout), logf, logf)
+		return text("%s%s", msg, s.previewLink(ctx, ws, a.Preview)), nil
 	}
 	r, err := s.c.Exec(ctx, ws, client.Exec{Command: []string{"sh", "-c", a.Command}, Dir: a.Cwd, TimeoutMS: a.TimeoutSec * 1000})
 	if err != nil {
@@ -587,7 +591,20 @@ func runExec(ctx context.Context, s *Server, args json.RawMessage) (toolResult, 
 	if r.ExitCode != 0 {
 		b.WriteString(s.rewindHint(ctx, ws))
 	}
+	b.WriteString(s.previewLink(ctx, ws, a.Preview))
 	return text("%s", b.String()), nil
+}
+
+// previewLink is exec's note with a preview link to port (none if 0).
+func (s *Server) previewLink(ctx context.Context, ws string, port int) string {
+	if port == 0 {
+		return ""
+	}
+	p, err := s.c.CreatePreview(ctx, ws, port, 0)
+	if err != nil {
+		return fmt.Sprintf("\nNo preview link for port %d: %v", port, err)
+	}
+	return fmt.Sprintf("\nPreview of port %d for the user (works until %s; anyone with the link can open it): %s", port, p.Expires.Format(time.RFC3339), p.URL)
 }
 
 func runSession(ctx context.Context, s *Server, args json.RawMessage) (toolResult, error) {

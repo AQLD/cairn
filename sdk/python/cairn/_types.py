@@ -44,6 +44,9 @@ class Capabilities:
     network_control: bool = False
     persistent_processes: bool = False
     shared_templates: bool = False  # workspaces share their template's files read-only
+    terminal: bool = False
+    preview: bool = False  # preview links reach a workspace's ports (Client.create_preview)
+    docker: bool = False
 
 
 @dataclass
@@ -207,6 +210,9 @@ class Workspace:
     def pause(self) -> "Workspace":
         return self._client.pause(self.id)
 
+    def preview(self, port: int, ttl: Optional[float] = None) -> "Preview":
+        return self._client.create_preview(self.id, port, ttl)
+
     def session(self, language: str = "python") -> Session:
         return self._client.create_session(self.id, language)
 
@@ -226,6 +232,21 @@ class Workspace:
 
     def delete(self) -> None:
         self._client.delete_workspace(self.id)
+
+
+@dataclass
+class Preview:
+    """A link that opens a port inside a workspace in a browser, with no API
+    key, until it expires. Whoever holds the URL can open that port."""
+    workspace: str
+    port: int
+    url: str
+    expires: Optional[datetime]
+
+    @classmethod
+    def _from(cls, d: dict) -> "Preview":
+        return cls(workspace=d.get("workspace", ""), port=d.get("port", 0), url=d.get("url", ""),
+                   expires=_time(d.get("expires")))
 
 
 @dataclass

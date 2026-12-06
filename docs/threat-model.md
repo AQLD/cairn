@@ -47,6 +47,8 @@ The host's operator (root on the server) is trusted. Cairn doesn't defend agains
   - An own key sees only the workspaces it made; others look absent (G5.7.5).
 - **Accountability.** Every action is recorded with the key that made it, across workspaces, and the record outlives restarts and deletions (G5.8).
 
+- **Preview links** (G19.4). A link is a grant signed by the engine (HMAC-SHA256, key in the data folder) for one port of one workspace until it expires, at most 7 days. Making one needs a write key that may use the workspace (G19.4.6). Each preview is its own origin, so one app cannot read another's cookies or the API's; the token becomes an HttpOnly cookie for that host only and is dropped from the address. It never reaches the app, and neither does an Authorization header (G19.4.1). A link for another port or workspace, a forged one and an expired one are refused, and deleting the workspace ends its links (G19.4.2). The engine reaches the port from inside the sandbox, so the workspace needs no network and nothing is opened on the host. Anyone holding a link can open the app until it expires: replacing `preview.key` revokes every link at once.
+
 ### The network
 
 - **TLS.** The API can be served over TLS 1.2+, and renewed certificates are picked up without a restart (G5.6). Clients verify the engine and refuse an unknown CA, with no silent fallback (G5.6.2).

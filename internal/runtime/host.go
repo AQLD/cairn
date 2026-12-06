@@ -26,7 +26,8 @@ func (*Host) Name() string    { return "host" }
 func (*Host) Version() string { return "dev" }
 
 func (*Host) Capabilities() Capabilities {
-	return Capabilities{} // no isolation, limits, network control or memory saves
+	// no isolation, limits, network control or memory saves; ports are the host's
+	return Capabilities{Preview: true}
 }
 
 func (*Host) Start(_ context.Context, spec Spec) error {

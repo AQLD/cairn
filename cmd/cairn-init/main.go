@@ -12,6 +12,7 @@
 //
 //	cairn-init                  run as process 1: start commands, reap orphans
 //	cairn-init exec -- CMD...   run CMD as a child of process 1
+//	cairn-init connect PORT     relay stdio to localhost:PORT (preview links)
 //
 // The two talk over an abstract unix socket, which exists only inside the
 // sandbox and adds nothing to the workspace's filesystem.
@@ -45,6 +46,9 @@ func main() {
 		rows, _ := strconv.Atoi(os.Args[2])
 		cols, _ := strconv.Atoi(os.Args[3])
 		os.Exit(terminalClient(uint16(rows), uint16(cols), os.Args[5:]))
+	}
+	if len(os.Args) == 3 && os.Args[1] == "connect" {
+		os.Exit(connect(os.Args[2]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "exec" {
 		args := os.Args[2:]

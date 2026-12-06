@@ -51,6 +51,11 @@ cairn session run . SESSION_ID 'df = load(); df.describe()'
 ```
 
 Processes keep running between commands and survive full saves and rewinds.
+To let the user see a server you started, give them a preview link (it opens in their browser, even for a server on localhost):
+
+```sh
+cairn preview . 5173                # prints the link; it works for 8 hours (--for 2h)
+```
 
 ## Seeing what happened
 

@@ -89,6 +89,7 @@ Each line is proven by the scenarios named, run on gVisor on every change.
 - **Acts as its employee.** Each workspace belongs to one of your users; their own credentials stay where you keep secrets (Kubernetes Secrets, HashiCorp Vault, AWS Secrets Manager, or files that Vault Agent or a CSI driver writes), Cairn keeps only a reference, and a workspace uses its own user's credentials, never anyone else's (G5.12, G5.13).
 - **Calls only the MCP tools you allow.** A workspace reaches only the internal MCP servers declared for it, and on each only the tools on its list; other tools are refused and hidden, and every call is recorded (G5.11, [docs/design/mcp-gateway.md](docs/design/mcp-gateway.md)).
 - **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, `cairn audit` and a read-only page at `/audit` show it by time, workspace and key, and `cairnd --audit-log` copies it to a file or syslog for your SIEM (G5.7, G5.8).
+- **Shows people what the agent built.** `cairn preview WORKSPACE 3000` gives a link that opens the app or dev server inside the workspace in a browser, with no API key, even with the workspace's network off and the app listening only on localhost; each link opens one port of one workspace until it expires (G19.4, [docs/previews.md](docs/previews.md)).
 - **Never loses work.** Save files, memory and running programs; resume, rewind or copy, on the same server or another after the first is lost (G1, G2, G7.17, G18). Hitting a quota or running out of memory costs processes, not the workspace (G3.2, G3.3).
 
 Not yet: database credentials the agent never holds (today only HTTP(S)), changing a workspace's MCP servers after it is made, and a scheduler spreading workspaces over many servers.
@@ -188,6 +189,7 @@ Every download is checked: Cairn's against the release's SHA256SUMS (and its sig
 - Outbound allow-lists per workspace (`cairn create --allow pypi.org --allow '*.github.com'`): only those names and ranges are reachable
 - Secrets a workspace uses but never holds (`cairn secret set GITHUB_TOKEN --host github.com`, then `secrets` on create): it gets a placeholder, swapped for the value only on requests to the secret's hosts, so no disk, save or copy carries it
 - Credentials owned by each of your users, kept in Kubernetes Secrets, Vault, AWS Secrets Manager or files, and used only by that user's workspaces (`cairn credential set GITHUB_TOKEN --user alice@corp --ref vault://secret/agents/alice#github_token --host github.com`)
+- Preview links to a port inside a workspace (`cairn preview WORKSPACE PORT`), WebSockets included, for people to open what an agent built
 - An MCP gateway: the internal MCP servers and tools a workspace may call, enforced by the engine and audited (`cairn create --mcp tickets=URL --mcp-tools tickets:search_tickets`)
 - The API over HTTPS (`cairnd --tls-cert --tls-key`, renewed certificates picked up without a restart; clients trust a private CA with `CAIRN_CA_CERT`)
 - REST API, CLI, MCP server and Python SDK; `cairn setup` connects Claude Code, Codex, pi and Cursor

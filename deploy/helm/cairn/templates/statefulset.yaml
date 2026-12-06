@@ -55,6 +55,9 @@ spec:
             - --disk-mb={{ int .Values.disk.defaultMB }}
             - --disk-images={{ .Values.disk.images }}
             - --restore-state={{ .Values.restoreState }}
+            {{- with .Values.previewURL }}
+            - --preview-url={{ . }}
+            {{- end }}
             {{- if .Values.saveStore.url }}
             - --save-store={{ .Values.saveStore.url }}
             {{- end }}

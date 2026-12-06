@@ -21,6 +21,44 @@ type wsLock struct {
 	mu       sync.Mutex
 	next     int
 	commands map[int]context.CancelFunc
+	// relays are open preview connections (preview.go). Each holds the
+	// lock shared, like a command, but anything needing the workspace alone
+	// closes them rather than waiting: a browser reconnects.
+	relays map[int]func()
+}
+
+// relay registers an open preview connection; drop closes it. The returned
+// function unregisters it.
+func (l *wsLock) relay(drop func(), max int) (func(), error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.relays) >= max {
+		return nil, fmt.Errorf("%w: %d preview connections are already open to this workspace", ErrBusy, max)
+	}
+	if l.relays == nil {
+		l.relays = map[int]func(){}
+	}
+	l.next++
+	n := l.next
+	l.relays[n] = drop
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.relays, n)
+	}, nil
+}
+
+// dropRelays closes every open preview connection.
+func (l *wsLock) dropRelays() {
+	l.mu.Lock()
+	drops := make([]func(), 0, len(l.relays))
+	for _, d := range l.relays {
+		drops = append(drops, d)
+	}
+	l.mu.Unlock()
+	for _, d := range drops {
+		d()
+	}
 }
 
 // command registers a running command; the returned function unregisters it.
@@ -46,10 +84,24 @@ func (l *wsLock) command(cancel context.CancelFunc, max int) (func(), error) {
 }
 
 func (l *wsLock) cancelCommands() {
+	l.dropRelays()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, cancel := range l.commands {
 		cancel()
+	}
+}
+
+// lockNow ends whatever runs in the workspace and takes the lock alone,
+// however long the commands take to go. Commands or preview connections
+// that start meanwhile are ended too, so none can hold it off for good.
+func (l *wsLock) lockNow() {
+	for {
+		l.cancelCommands()
+		if l.TryLock() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -58,7 +110,11 @@ func (l *wsLock) cancelCommands() {
 // command behind a long-running one.
 func (l *wsLock) lockAlone(ctx context.Context, wait time.Duration, what string) error {
 	deadline := time.Now().Add(wait)
-	for !l.TryLock() {
+	for {
+		l.dropRelays() // new ones may have opened since the last look
+		if l.TryLock() {
+			break
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("%w: commands are still running in the workspace; %s needs it idle (wait for them or cancel them)", ErrConflict, what)
 		}

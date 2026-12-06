@@ -10,9 +10,9 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 39 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
-| E4 | 84 | 1 | 1 |
+| E4 | 90 | 1 | 1 |
 | E5 | 3 | 2 | 0 |
-| later | 0 | 3 | 0 |
+| later | 0 | 2 | 0 |
 
 Legend: ✅ implemented · ⏳ pending · 📏 benchmark · needs = what the environment must provide (skipped without it)
 
@@ -24,10 +24,10 @@ What each kind of agent gets done end to end. A step is unblocked when every cap
 | --- | --- | --- | --- | --- |
 | [G11](#g11-a-coding-agent-ships-a-change-over-several-days) A coding agent ships a change over several days | coding agents | 9 of 9 | 9 of 9 | 0 |
 | [G12](#g12-a-data-agent-analyses-private-data-across-sessions) A data agent analyses private data across sessions | data analysis agents | 6 of 6 | 6 of 6 | 0 |
-| [G13](#g13-a-browser-agent-finishes-a-long-web-task-with-a-persons-help) A browser agent finishes a long web task with a person's help | browser and computer-use agents | 5 of 6 | 5 of 6 | 1 |
+| [G13](#g13-a-browser-agent-finishes-a-long-web-task-with-a-persons-help) A browser agent finishes a long web task with a person's help | browser and computer-use agents | 5 of 6 | 6 of 6 | 0 |
 | [G14](#g14-a-research-agent-works-many-questions-in-parallel) A research agent works many questions in parallel | research and document agents | 5 of 5 | 5 of 5 | 0 |
 | [G15](#g15-a-workflow-agent-changes-business-systems-safely) A workflow agent changes business systems safely | workflow and operations agents | 6 of 6 | 6 of 6 | 0 |
-| [G16](#g16-every-user-of-a-product-gets-an-agent-computer-that-is-always-there) Every user of a product gets an agent computer that is always there | products that give each user an agent | 4 of 6 | 5 of 6 | 1 |
+| [G16](#g16-every-user-of-a-product-gets-an-agent-computer-that-is-always-there) Every user of a product gets an agent computer that is always there | products that give each user an agent | 4 of 6 | 6 of 6 | 0 |
 | [G17](#g17-a-training-run-branches-thousands-of-environments-from-one-setup) A training run branches thousands of environments from one setup | agent training and evaluation | 4 of 6 | 6 of 6 | 0 |
 
 ## G11 A coding agent ships a change over several days
@@ -65,7 +65,7 @@ A signed-in browser keeps its place through waits for a person, reaches only the
 - ✅ **G13.3** A person sees the page and takes over the session after a pause · E3 · needs agent_tools, full_save, persistent_processes · uses G1.4 ✅, G4.2 ✅
 - ✅ **G13.4** The browser reaches only the task's sites · E4 · needs agent_tools, network_control, in_process · uses G5.4 ✅
 - ✅ **G13.5** Every action is on record · E4 · needs in_process · uses G5.8 ✅, G10.4.2 ✅
-- ⏳ **G13.6** A person watches the browser live · later · uses G19.4 ⏳
+- ⏳ **G13.6** A person watches the browser live · later · uses G19.4 ✅
 
 ## G14 A research agent works many questions in parallel
 
@@ -96,7 +96,7 @@ A product gives each of its users a walled-off computer with limits, that costs 
 - ✅ **G16.2** Users and the product have quotas, and hitting one saves the work · E4 · needs full_save, persistent_processes, in_process · uses G3.3 ✅, G3.4 ✅
 - ✅ **G16.3** Idle workspaces cost only storage and wake on the next request · E4 · needs full_save, persistent_processes, in_process · uses G4.4 ✅, G9.8 ✅
 - ✅ **G16.4** The product hears when a workspace pauses, wakes or hits a limit · E4 · needs full_save, resource_limits · uses G19.6 ✅
-- ⏳ **G16.5** A user opens the app their agent built through a preview link · later · uses G19.4 ⏳
+- ⏳ **G16.5** A user opens the app their agent built through a preview link · later · uses G19.4 ✅
 - ⏳ **G16.6** Thousands of mostly idle users are served by a few servers · E5 · uses G9.7 ✅, G7.8 ✅
 
 ## G17 A training run branches thousands of environments from one setup
@@ -526,7 +526,13 @@ Agents keep live sessions, people can look in and take over, and products hear a
   - ✅ **G19.3.4** Terminals follow keys · E4 · needs terminal, in_process
   - ✅ **G19.3.5** A closed terminal's shell ends even when the close is lost on its way in · E4 · needs terminal, in_process
   - ✅ **G19.3.6** Closing a terminal ends its background and stopped jobs, not nohup'd ones · E4 · needs terminal, in_process
-- ⏳ **G19.4** A port inside the workspace opens to a person through a preview link · later · needs network_control
+- 📂 **G19.4** A port inside the workspace opens to a person through a preview link · E4
+  - ✅ **G19.4.1** An app listening on localhost in the workspace opens through its link · E4 · needs preview
+  - ✅ **G19.4.2** A preview link opens only its own port of its own workspace, until it expires · E4 · needs preview, in_process
+  - ✅ **G19.4.3** WebSockets pass through a preview · E4 · needs preview
+  - ✅ **G19.4.4** A preview reaches a workspace with its network off, and says when nothing listens yet · E4 · needs preview
+  - ✅ **G19.4.5** An open preview never holds up a full save or a pause; the app answers again after · E4 · needs preview, full_save, persistent_processes
+  - ✅ **G19.4.6** Preview links follow keys and are on record · E4 · needs preview, in_process
 - 📂 **G19.5** Files of several gigabytes move in and out as streams · E3
   - ✅ **G19.5.1** A file of several gigabytes goes in and comes out byte for byte · E3
   - ✅ **G19.5.2** An upload that would use up the engine's headroom is refused and leaves nothing behind · E3 · needs in_process

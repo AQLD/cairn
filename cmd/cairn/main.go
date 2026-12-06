@@ -101,6 +101,8 @@ commands:
   undelete SAVE                           bring back a deleted save
   pin SAVE | unpin SAVE                   keep a save from pruning and deletion, or stop keeping it
   pause WORKSPACE                         free its memory now; the next command wakes it
+  preview WORKSPACE PORT [--for 8h]       a link that opens PORT in a browser, no key needed,
+                                          until it expires (whoever has it can open that port)
   log WORKSPACE [-f] [-n N] [--kind K] [-v] [--json]
                                           what was done in it: commands, files, saves, sessions
                                           (-f: watch live; -v: with output tails)
@@ -774,6 +776,9 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 
 	case "audit":
 		return runAudit(ctx, c, args)
+
+	case "preview":
+		return runPreview(ctx, c, args)
 
 	case "pause":
 		if len(args) != 1 {

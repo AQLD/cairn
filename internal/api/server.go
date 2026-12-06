@@ -10,6 +10,7 @@
 //	GET    /v1/workspaces/{id}              get
 //	DELETE /v1/workspaces/{id}              delete (saves are kept)
 //	POST   /v1/workspaces/{id}/exec         run a command ({"stream": true} for live NDJSON output)
+//	POST   /v1/workspaces/{id}/previews     a link that opens a port in the workspace {"port": 3000}
 //	PUT    /v1/workspaces/{id}/files?path=  write a file (body is the content)
 //	GET    /v1/workspaces/{id}/files?path=  read a file
 //	POST   /v1/workspaces/{id}/saves        save {"kind": "quick" | "full"}
@@ -41,6 +42,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -68,6 +71,9 @@ type Server struct {
 	handler http.Handler
 	stop    chan struct{} // closed by StopStreams
 	stopO   sync.Once
+
+	previewBase  *url.URL // SetPreviewURL; nil: *.localhost
+	previewProxy *httputil.ReverseProxy
 }
 
 // New returns the API handler. If token is set, every request except /healthz
@@ -79,11 +85,19 @@ func New(eng *engine.Engine, log *slog.Logger, token string) *Server {
 	s := &Server{eng: eng, log: log, token: token, mux: http.NewServeMux(), metrics: metrics.New(), stop: make(chan struct{})}
 	s.routes()
 	s.registerGauges()
+	s.previewProxy = s.newPreviewProxy()
 	s.handler = s.observe(http.HandlerFunc(s.authorize))
 	return s
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// a preview's host is its own site, not the API: its link is its key
+	if ws, port, ok := s.parsePreviewHost(r.Host); ok {
+		s.servePreview(w, r, ws, port)
+		return
+	}
+	s.handler.ServeHTTP(w, r)
+}
 
 // authorize finds who is calling: the operator's token (everything), or an
 // API key (its scope), and refuses what the caller may not do. Without a
@@ -187,6 +201,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/events", s.allEvents)
 	s.mux.HandleFunc("GET /v1/workspaces/{id}/terminal", s.terminal)
 	s.mux.HandleFunc("POST /v1/workspaces/{id}/exec", s.exec)
+	s.mux.HandleFunc("POST /v1/workspaces/{id}/previews", s.createPreview)
 	s.mux.HandleFunc("PUT /v1/workspaces/{id}/files", s.writeFile)
 	s.mux.HandleFunc("GET /v1/workspaces/{id}/files", s.readFile)
 	s.mux.HandleFunc("PUT /v1/workspaces/{id}/archive", s.pushArchive)
@@ -777,6 +792,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrBusy):
 		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusTooManyRequests, "too_many_requests", err.Error())
+	case errors.Is(err, engine.ErrUnauthorized):
+		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
 	case errors.Is(err, engine.ErrUnsupported):
 		writeError(w, http.StatusNotImplemented, "unsupported_by_runtime", err.Error())
 	default:

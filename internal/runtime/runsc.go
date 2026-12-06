@@ -278,6 +278,7 @@ func (r *Runsc) Capabilities() Capabilities {
 		NetworkControl:      true,
 		PersistentProcesses: true,
 		Terminal:            true,
+		Preview:             true, // cairn-init connect
 		Docker:              true, // capabilities and cgroups of gVisor's own kernel
 	}
 }
