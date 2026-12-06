@@ -70,6 +70,38 @@ the first restore after the upgrade restarted server B: with its caches cold,
 extracting the save took 14.8 s and starting the sandbox 10.8 s, against
 5.4 s and 0.3 s in the next run. Without it the move's median is 12.0 s.
 
+## A company on a Kubernetes cluster, policy file included
+
+What a platform team does for its employees, on a small k3s cluster
+(v1.34.5+k3s1) of the mini PCs described below, already running other
+workloads. Cairn was installed into its own namespace with the Helm chart
+from main (cab98d4) and the policy file from the
+[README quickstart](../README.md#five-minute-quickstart-on-kubernetes)
+(`--set-file policy=agents.yaml`); the engine ran on one node, a Celeron
+J4125 with 8 GB. Five employees, each with an own key acting for them. The
+script: [bench/company-trial](../bench/company-trial).
+
+| Step | Result |
+| --- | --- |
+| `helm install` with the policy file, to a ready engine | 22.4 s |
+| A computer for each of five employees' agents | 0.3 s each |
+| A workspace asking for no limits | gets the policy's: 2 CPUs, 4096 MB, 8 h of run time |
+| An agent installs a package from an allowed site; a site off the list | 7.1 s; refused |
+| `cairn create --network`, `--allow api.github.com`, `--cpus 4`, `--memory 8192`, `--docker` past the policy | each `forbidden`, naming the rule that refused it |
+| Alice's entry grants `api.github.com`, which the default does not | her agent gets it |
+| An employee's key applies a policy; the admin applies one through the API | refused; refused (the chart's file is the only way) |
+| One employee lists or runs a command in another's computer | sees only their own; refused |
+| Four idle computers paused; the employee's next command | 81 MiB freed; the agent's process still counting |
+| Engine pod restarted | back in 18.5 s; files, running processes and the policy kept |
+| The file changed in git, `helm upgrade` | the new grant in force 70 s later (the kubelet's ConfigMap refresh), no restart |
+| The audit | 74 actions by 5 keys, 21 refusals by policy, 2 policy applies with their source and diff |
+
+Credentials were recorded as Kubernetes Secret references and workspaces
+held placeholders; no request was made to a real GitHub here (the
+[kind trial below](#a-company-on-one-machine-preview) covers each user's
+token reaching a test service). A rerun of the trial and the two-server
+benchmark on cloud VMs of one instance type is still to come.
+
 ## A company on one machine (preview)
 
 What a platform team does for its employees, on a Kubernetes test cluster
