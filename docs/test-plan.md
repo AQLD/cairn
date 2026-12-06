@@ -8,10 +8,10 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | --- | --- | --- | --- |
 | E0 | 4 | 0 | 1 |
 | E1 | 67 | 0 | 4 |
-| E2 | 38 | 1 | 1 |
+| E2 | 39 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
 | E4 | 83 | 1 | 1 |
-| E5 | 2 | 2 | 0 |
+| E5 | 3 | 2 | 0 |
 | later | 0 | 3 | 0 |
 
 Legend: ✅ implemented · ⏳ pending · 📏 benchmark · needs = what the environment must provide (skipped without it)
@@ -173,6 +173,7 @@ One save becomes many independent workspaces that can each try something differe
 - ✅ **G2.6** Copies of a full save get fresh network identity and randomness · E2 · needs full_save
 - ✅ **G2.7** The original keeps working while its copies run · E2
 - ✅ **G2.8** Copies keep the random state of the source's processes · E3 · needs full_save
+- ✅ **G2.9** A copy that cannot be made leaves no workspace behind · E2 · needs in_process
 
 ## G3 Every user gets their own computer
 
@@ -358,6 +359,7 @@ However the engine stops, it comes back knowing every workspace and save, and ne
   - ✅ **G7.17.1** Resuming with adopt brings the workspace back under its own ID and name, files and processes · E3 · needs in_process
   - ✅ **G7.17.2** Resuming without adopt is refused and says how to go on · E3 · needs in_process
   - ✅ **G7.17.4** A server already running adopts a save uploaded after it started · E3 · needs in_process
+  - ✅ **G7.17.5** An adopt the server cannot restore says why and leaves nothing behind · E5 · needs in_process
   - ✅ **G7.17.3** A workspace deleted on this server is never adopted back · E3
 - ✅ **G7.7** A lost server's workspaces resume elsewhere from their last save · E5 · needs in_process
 - 📂 **G7.8** A workspace never runs on two servers at once · E5

@@ -842,16 +842,19 @@ func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest,
 		return nil, err
 	}
 	rs, err := e.runtimeSpec(w)
+	if err == nil {
+		err = os.MkdirAll(e.workspaceDir(id), 0o700)
+	}
+	if err == nil {
+		err = e.restoreInto(ctx, rs, spec, saveID, m, later, failpoint.CopyBeforeRunning)
+	}
+	if err == nil {
+		err = e.store.SetWorkspaceState(ctx, id, store.Running)
+	}
 	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(e.workspaceDir(id), 0o700); err != nil {
-		return nil, err
-	}
-	if err := e.restoreInto(ctx, rs, spec, saveID, m, later, failpoint.CopyBeforeRunning); err != nil {
-		return nil, err
-	}
-	if err := e.store.SetWorkspaceState(ctx, id, store.Running); err != nil {
+		if !failpoint.Crashed(err) {
+			e.discardCreated(context.WithoutCancel(ctx), w, true)
+		}
 		return nil, err
 	}
 	e.log.Info("workspace adopted from its save", "workspace", id, "save", saveID)
@@ -2272,6 +2275,9 @@ func (e *Engine) copy(ctx context.Context, saveID string, count int, requestKey 
 		if err == nil {
 			sl.done, err = e.GetWorkspace(ctx, sl.w.ID)
 		}
+		if err != nil && !failpoint.Crashed(err) {
+			e.discardCreated(context.WithoutCancel(ctx), sl.w, false)
+		}
 		sl.err = err
 	}
 	sem := make(chan struct{}, copyParallel)
@@ -2386,6 +2392,13 @@ func (e *Engine) recover(ctx context.Context) error {
 			continue
 		}
 		if w.State == store.Creating && w.SourceSave != "" {
+			if sv, err := e.store.GetSave(ctx, w.SourceSave); err == nil && sv.WorkspaceID == w.ID {
+				// an adopt interrupted: the workspace is still its first
+				// server's, and adopting it again must stay possible
+				e.discardCreated(ctx, w, true)
+				e.log.Info("discarded interrupted adopt", "workspace", w.ID)
+				continue
+			}
 			// a copy interrupted before it was handed out: the caller never got it,
 			// and a retry with the same idempotency key must be able to make it again
 			if err := e.store.SetWorkspaceState(ctx, w.ID, store.Deleted); err != nil {
@@ -2642,4 +2655,30 @@ func effectiveEgress(spec Spec) []string {
 		return []string{mcpNone}
 	}
 	return spec.Egress
+}
+
+// discardCreated undoes a workspace whose making failed (a copy, or an adopt
+// when adopted): whatever was started of it is stopped and its files go. A
+// copy is marked deleted and its request key freed, so a retry can make it
+// again; an adopted workspace's record goes entirely and this engine's claim
+// on it is released, so it stays its first server's and can be adopted again
+// (on a server that can restore it). Best effort: what is left behind,
+// recovery finishes.
+func (e *Engine) discardCreated(ctx context.Context, w *store.Workspace, adopted bool) {
+	spec, err := specOf(w)
+	if err == nil {
+		if rs, err := e.runtimeSpec(w); err == nil {
+			_ = e.cfg.Runtime.Stop(ctx, rs) // a half-restored sandbox
+		}
+		_ = e.removeWorkspaceDir(w.ID, spec)
+	}
+	if adopted {
+		if err := e.store.ForgetWorkspace(ctx, w.ID); err != nil {
+			e.log.Warn("could not forget a failed adopt", "workspace", w.ID, "err", err)
+		}
+		e.releaseOwner(w.ID)
+		return
+	}
+	_ = e.store.SetWorkspaceState(ctx, w.ID, store.Deleted)
+	_ = e.store.ReleaseWorkspaceRequestKey(ctx, w.ID)
 }

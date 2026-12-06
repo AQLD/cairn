@@ -374,6 +374,15 @@ func (s *Store) SaveByRequestKey(ctx context.Context, key string) (*Save, error)
 	return sv, err
 }
 
+// ForgetWorkspace removes the record of a workspace that was never made: an
+// adopt that failed or was interrupted. Only while it is still being
+// created, so it can never drop a workspace someone has; its ID belongs to
+// the workspace on its first server, and a later adopt must be able to use it.
+func (s *Store) ForgetWorkspace(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM workspaces WHERE id = ? AND state = ?`, id, Creating)
+	return err
+}
+
 // ReleaseWorkspaceRequestKey frees the key of a workspace that was discarded
 // (a copy interrupted by a crash), so a retry can create it again.
 func (s *Store) ReleaseWorkspaceRequestKey(ctx context.Context, id string) error {

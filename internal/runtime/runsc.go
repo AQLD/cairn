@@ -651,7 +651,7 @@ func (r *Runsc) Restore(ctx context.Context, spec Spec, dir string) error {
 		return err
 	}
 	if err := r.detached(ctx, spec, "restore", "--detach", "--image-path", dir, "--bundle", bundleDir(spec), containerID(spec)); err != nil {
-		return err
+		return RestoreRefusal(err)
 	}
 	return nil
 }
