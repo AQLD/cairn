@@ -154,14 +154,14 @@ func (s *Server) owns(r *http.Request, c engine.Caller) bool {
 	return c.Mine(owner)
 }
 
-// allowed: read keys look; write keys use workspaces; keys, secrets, the
-// audit log and template changes need admin.
+// allowed: read keys look; write keys use workspaces; keys, secrets,
+// credentials, policies, the audit log and template changes need admin.
 func allowed(scope string, r *http.Request) bool {
 	if scope == engine.ScopeAdmin {
 		return true
 	}
 	p := r.URL.Path
-	if strings.HasPrefix(p, "/v1/keys") || strings.HasPrefix(p, "/v1/secrets") || strings.HasPrefix(p, "/v1/credentials") || p == "/v1/audit" || p == "/v1/diagnostics" {
+	if strings.HasPrefix(p, "/v1/keys") || strings.HasPrefix(p, "/v1/secrets") || strings.HasPrefix(p, "/v1/credentials") || strings.HasPrefix(p, "/v1/policies") || p == "/v1/audit" || p == "/v1/diagnostics" {
 		return false
 	}
 	// a terminal changes things however it starts (a GET, for the WebSocket)
@@ -226,6 +226,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/secrets/{name}", s.deleteSecret)
 	s.mux.HandleFunc("PUT /v1/credentials/{name}", s.setCredential)
 	s.mux.HandleFunc("GET /v1/credentials", s.listCredentials)
+	s.mux.HandleFunc("PUT /v1/policies", s.setPolicy)
+	s.mux.HandleFunc("GET /v1/policies", s.listPolicies)
+	s.mux.HandleFunc("DELETE /v1/policies", s.deletePolicy)
 	s.mux.HandleFunc("DELETE /v1/credentials/{name}", s.deleteCredential)
 	s.mux.HandleFunc("GET /v1/audit", s.audit)
 	s.mux.HandleFunc("GET /audit", s.servePage)
@@ -678,6 +681,42 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Policies: what the workspaces a key makes may be given (admin only;
+// docs/design/policy.md). The subject is in the body or query: user IDs can
+// hold any character.
+func (s *Server) setPolicy(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		For    string        `json:"for"`
+		Policy engine.Policy `json:"policy"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	p, err := s.eng.SetPolicy(r.Context(), req.For, req.Policy)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) listPolicies(w http.ResponseWriter, r *http.Request) {
+	list, err := s.eng.ListPolicies(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) deletePolicy(w http.ResponseWriter, r *http.Request) {
+	if err := s.eng.DeletePolicy(r.Context(), r.URL.Query().Get("for")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // API keys: the token appears once, in the answer that creates the key.
 func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	if s.token == "" {
@@ -792,6 +831,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrBusy):
 		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusTooManyRequests, "too_many_requests", err.Error())
+	case errors.Is(err, engine.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, engine.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
 	case errors.Is(err, engine.ErrUnsupported):

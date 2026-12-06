@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 39 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
-| E4 | 91 | 1 | 1 |
+| E4 | 96 | 1 | 1 |
 | E5 | 3 | 2 | 0 |
 | later | 0 | 2 | 0 |
 
@@ -277,6 +277,12 @@ Cairn runs entirely on your own servers, safely, with nothing leaving your netwo
   - ✅ **G5.13.6** Credentials kept as files on any install · E4 · needs network_control, in_process
   - ✅ **G5.13.7** Credentials read from HashiCorp Vault · E4 · needs network_control, in_process
   - ✅ **G5.13.8** Credentials read from AWS Secrets Manager · E4 · needs network_control, in_process
+- 📂 **G5.14** The platform team decides what an employee's agent may reach · E4
+  - ✅ **G5.14.1** A key's workspaces get only what its policy grants · E4 · needs network_control, in_process
+  - ✅ **G5.14.2** A user's policy follows the user, whichever key acts for them · E4 · needs in_process
+  - ✅ **G5.14.3** Copy and adopt are checked like create · E4 · needs in_process
+  - ✅ **G5.14.4** New keys get no Docker and no "*" tools unless a policy grants them · E4 · needs in_process
+  - ✅ **G5.14.5** No key can change a policy, its own included · E4 · needs in_process
 
 ## G6 A save is never lost or silently broken
 

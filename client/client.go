@@ -932,3 +932,61 @@ type MCPServer struct {
 	Tools  []string `json:"tools"`
 	Secret string   `json:"secret,omitempty"`
 }
+
+// Policy is what the workspaces a key makes may be given: allow-list
+// entries, MCP servers and their tools, secrets, Docker. Empty lists allow
+// nothing; "*" allows anything (docs/design/policy.md).
+type Policy struct {
+	Hosts   []string   `json:"hosts"`
+	MCP     []MCPGrant `json:"mcp"`
+	Secrets []string   `json:"secrets"`
+	Docker  bool       `json:"docker"`
+}
+
+// MCPGrant is an MCP server workspaces may declare (URL "*": any) and the
+// tools they may list for it ("*": any, and declaring "*").
+type MCPGrant struct {
+	URL   string   `json:"url"`
+	Tools []string `json:"tools"`
+}
+
+// PolicyEntry is a policy and whom it is for: "key:ID", "user:NAME" or
+// "default".
+type PolicyEntry struct {
+	For       string `json:"for"`
+	Policy    Policy `json:"policy"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// Policies is every policy, and the keys made before policies existed that
+// no policy holds yet.
+type Policies struct {
+	Policies   []PolicyEntry `json:"policies"`
+	LegacyKeys []string      `json:"legacy_keys"`
+}
+
+// Policy subjects.
+func KeyPolicy(id string) string    { return "key:" + id }
+func UserPolicy(user string) string { return "user:" + user }
+
+const DefaultPolicy = "default"
+
+// SetPolicy gives a key, a user or the engine's default a policy, replacing
+// any it had. Needs an admin token: no key can change a policy, its own
+// included.
+func (c *Client) SetPolicy(ctx context.Context, subject string, p Policy) (*PolicyEntry, error) {
+	var out PolicyEntry
+	return &out, c.do(ctx, http.MethodPut, "/v1/policies", map[string]any{"for": subject, "policy": p}, &out)
+}
+
+// ListPolicies lists every policy (admin).
+func (c *Client) ListPolicies(ctx context.Context) (*Policies, error) {
+	var out Policies
+	return &out, c.do(ctx, http.MethodGet, "/v1/policies", nil, &out)
+}
+
+// DeletePolicy removes a policy (admin); its subject falls back to the next
+// rule.
+func (c *Client) DeletePolicy(ctx context.Context, subject string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/policies?for="+url.QueryEscape(subject), nil, nil)
+}

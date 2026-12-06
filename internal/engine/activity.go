@@ -57,8 +57,10 @@ func (e *Engine) note(ctx context.Context, ws, kind, summary string, err error, 
 		}
 	}
 	if err != nil {
-		// a request for a workspace that does not exist leaves no log behind
-		if _, gerr := e.store.GetWorkspace(context.WithoutCancel(ctx), ws); errors.Is(gerr, store.ErrNotFound) {
+		// a request for a workspace that does not exist leaves no log behind,
+		// except a policy refusal: what was refused is the record (often a
+		// workspace never made, or one known only from the bucket)
+		if _, gerr := e.store.GetWorkspace(context.WithoutCancel(ctx), ws); errors.Is(gerr, store.ErrNotFound) && kind != "policy_refused" {
 			return
 		}
 		msg := redact.String(err.Error())
@@ -84,7 +86,7 @@ func (e *Engine) Audit(ctx context.Context, q EventQuery) ([]Event, error) {
 }
 
 // AllEvents lists events across the workspaces the caller may see and the
-// engine's own (disk pressure; key and secret changes for admins only),
+// engine's own (disk pressure; key, secret and policy events for admins only),
 // oldest first. It returns how far it read (the cursor to continue from),
 // which may be past the last event returned when some were not the
 // caller's.
@@ -100,7 +102,7 @@ func (e *Engine) AllEvents(ctx context.Context, q EventQuery) ([]Event, int64, e
 	for _, ev := range evs {
 		cursor = ev.ID
 		switch {
-		case ev.Workspace == "" && (strings.HasPrefix(ev.Kind, "key_") || strings.HasPrefix(ev.Kind, "secret_")):
+		case ev.Workspace == "" && (strings.HasPrefix(ev.Kind, "key_") || strings.HasPrefix(ev.Kind, "secret_") || strings.HasPrefix(ev.Kind, "policy_")):
 			if ok && c.Scope != ScopeAdmin {
 				continue
 			}

@@ -68,6 +68,9 @@ commands:
                                           who did what, across workspaces (admin)
   key create NAME [--scope read|write|admin] [--own [--user U]]  an API key for one caller (token shown once)
   key ls | key rm ID                      list or revoke API keys
+  policy set (--key ID|--user U|--default) [--host H] [--mcp URL=TOOLS] [--secret S] [--docker]
+                                          what a key's workspaces may be given (admin)
+  policy ls | policy rm (--key ID|--user U|--default)
   shell WORKSPACE [-- COMMAND...]         an interactive terminal in a running workspace
   template warmup NAME [-- COMMAND...]   warm workspaces of NAME arrive with COMMAND already run (none: clear)
   template import NAME ROOTFS.tar         import a root filesystem tar as a template
@@ -563,6 +566,9 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			return 1, err
 		}
 		fmt.Printf("%s: engine, host and state facts; no workspace names, files, commands, outputs or secrets (open it to check before sending)\n", *out)
+
+	case "policy":
+		return cmdPolicy(ctx, c, args)
 
 	case "key":
 		switch {

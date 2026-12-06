@@ -634,6 +634,12 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 	if err := e.decideUser(ctx, &req); err != nil {
 		return nil, err
 	}
+	// what the caller's policies allow, before anything the runtime decides,
+	// so a refusal is the same on every runtime (docs/design/policy.md)
+	if err := e.checkPolicy(ctx, "create", "", req.User, asked{Network: req.Network, Egress: req.Egress,
+		Secrets: req.Secrets, MCP: req.MCP, Docker: req.Docker}); err != nil {
+		return nil, err
+	}
 	if len(req.MCP) > 0 {
 		if err := validateMCP(req.MCP); err != nil {
 			return nil, err
@@ -832,6 +838,10 @@ func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest,
 	var spec Spec
 	if err := json.Unmarshal(m.Workspace.Spec, &spec); err != nil {
 		return nil, fmt.Errorf("%w: save %s describes its workspace unreadably: %v", ErrCorrupt, saveID, err)
+	}
+	// the caller gets this workspace's settings as if it made it
+	if err := e.checkPolicy(ctx, "adopt", id, spec.User, askedOf(spec)); err != nil {
+		return nil, err
 	}
 	e.diskFor(&spec) // its size, in this engine's kind of disk
 	// ours before anything is built: refused while another engine's lease
@@ -2216,6 +2226,10 @@ func (e *Engine) copy(ctx context.Context, saveID string, count int, requestKey 
 	} else if errors.Is(err, store.ErrNotFound) {
 		srcName = sv.WorkspaceID // an older save from elsewhere: default settings
 	} else {
+		return nil, err
+	}
+	// every copy gets the original's settings: the caller must be allowed them
+	if err := e.checkPolicy(ctx, "copy", sv.WorkspaceID, spec.User, askedOf(spec)); err != nil {
 		return nil, err
 	}
 	e.diskFor(&spec) // the copy keeps the original's size, in this engine's kind of disk

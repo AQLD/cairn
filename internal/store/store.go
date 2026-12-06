@@ -208,6 +208,18 @@ CREATE TABLE credentials (
 	PRIMARY KEY (user, name)
 );
 `,
+	// 15: policies (what a key's workspaces may be given), per key, user or
+	// the engine's default; keys made before policies existed are marked so
+	// they keep working as they did until an admin sets one
+	`
+CREATE TABLE policies (
+	subject    TEXT PRIMARY KEY,
+	policy     TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+ALTER TABLE api_keys ADD COLUMN legacy INTEGER NOT NULL DEFAULT 0;
+UPDATE api_keys SET legacy = 1;
+`,
 }
 
 const (
@@ -790,6 +802,7 @@ type APIKey struct {
 	Own       bool   // may use only the workspaces it made
 	User      string // the user it acts for ("" for none): its workspaces belong to that user
 	RunQuota  int64  // seconds its workspaces may run together (0: no limit)
+	Legacy    bool   // made before policies existed (docs/design/policy.md)
 	CreatedAt time.Time
 	RevokedAt time.Time // zero while it works
 }
@@ -874,7 +887,7 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string, at time.Time) error
 }
 
 func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, scope, hash, own, user, created_at, revoked_at, run_quota_s FROM api_keys `+rest, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, scope, hash, own, user, created_at, revoked_at, run_quota_s, legacy FROM api_keys `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -883,7 +896,7 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 	for rows.Next() {
 		var k APIKey
 		var created, revoked int64
-		if err := rows.Scan(&k.ID, &k.Name, &k.Scope, &k.Hash, &k.Own, &k.User, &created, &revoked, &k.RunQuota); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Scope, &k.Hash, &k.Own, &k.User, &created, &revoked, &k.RunQuota, &k.Legacy); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.Unix(0, created)
@@ -893,6 +906,66 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 		out = append(out, k)
 	}
 	return out, rows.Err()
+}
+
+// Policy is a policy as stored: its subject ("key:ID", "user:NAME" or
+// "default") and its JSON, which the engine reads.
+type Policy struct {
+	Subject   string
+	JSON      string
+	UpdatedAt time.Time
+}
+
+// PutPolicy sets a subject's policy, replacing any it had.
+func (s *Store) PutPolicy(ctx context.Context, p Policy) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO policies (subject, policy, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT (subject) DO UPDATE SET policy = excluded.policy, updated_at = excluded.updated_at`,
+		p.Subject, p.JSON, p.UpdatedAt.UnixNano())
+	return err
+}
+
+// GetPolicy returns a subject's policy, or ErrNotFound.
+func (s *Store) GetPolicy(ctx context.Context, subject string) (Policy, error) {
+	var p Policy
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT subject, policy, updated_at FROM policies WHERE subject = ?`, subject).Scan(&p.Subject, &p.JSON, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Policy{}, ErrNotFound
+	}
+	p.UpdatedAt = time.Unix(0, at)
+	return p, err
+}
+
+// ListPolicies returns every policy, by subject.
+func (s *Store) ListPolicies(ctx context.Context) ([]Policy, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT subject, policy, updated_at FROM policies ORDER BY subject`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Policy
+	for rows.Next() {
+		var p Policy
+		var at int64
+		if err := rows.Scan(&p.Subject, &p.JSON, &at); err != nil {
+			return nil, err
+		}
+		p.UpdatedAt = time.Unix(0, at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// DeletePolicy removes a subject's policy, or says ErrNotFound.
+func (s *Store) DeletePolicy(ctx context.Context, subject string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM policies WHERE subject = ?`, subject)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Credential is one of a user's credentials: where its value is kept (Ref,

@@ -217,6 +217,14 @@ var Catalog = []Scenario{
 					{ID: "G5.13.7", Title: "Credentials read from HashiCorp Vault", Proves: "A user's credential read from a Vault KV v2 secret (vault://MOUNT/PATH#KEY) is sent on that user's requests, never held by the workspace.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
 					{ID: "G5.13.8", Title: "Credentials read from AWS Secrets Manager", Proves: "A user's credential read from AWS Secrets Manager (aws-sm://REGION/ID#KEY, signed with AWS Signature V4) is sent on that user's requests, never held by the workspace.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
 				}},
+			{ID: "G5.14", Title: "The platform team decides what an employee's agent may reach", Proves: "An admin gives a key, a company user or the whole engine a policy (hosts, MCP servers and tools, secrets, Docker); workspaces made, copied or adopted with a key get nothing outside it, refusals are on record, and no key can widen its own (docs/design/policy.md).", Milestone: E4,
+				Children: []Scenario{
+					{ID: "G5.14.1", Title: "A key's workspaces get only what its policy grants", Proves: "With a policy of one host, one MCP server with one tool, one secret and no Docker, a workspace within it is made; another host, the open network, another server, another tool, \"*\" tools, another secret and Docker are each refused with forbidden naming what and which policy, no workspace is made, and each refusal is in the audit as policy_refused with the key.", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
+					{ID: "G5.14.2", Title: "A user's policy follows the user, whichever key acts for them", Proves: "With a policy on alice, her own key and the company app's key are both refused what it does not grant for her workspaces, while the app's key still makes for bob what alice may not have.", Milestone: E4, Needs: []Need{NeedInProcess}},
+					{ID: "G5.14.3", Title: "Copy and adopt are checked like create", Proves: "A key whose policy does not grant a workspace's settings cannot copy its save or adopt it from the bucket (forbidden, audited, nothing made); a key whose policy grants them can.", Milestone: E4, Needs: []Need{NeedInProcess}},
+					{ID: "G5.14.4", Title: "New keys get no Docker and no \"*\" tools unless a policy grants them", Proves: "A key made by this release with no policy is refused Docker and an MCP server declared with every tool; a default policy then holds every key without its own, keys made before policies existed included.", Milestone: E4, Needs: []Need{NeedInProcess}},
+					{ID: "G5.14.5", Title: "No key can change a policy, its own included", Proves: "Write, read and own keys get forbidden setting, removing or listing policies, their own included, and their policy is unchanged; an admin key can, and an admin key cannot be given one.", Milestone: E4, Needs: []Need{NeedInProcess}},
+				}},
 		},
 	},
 	{

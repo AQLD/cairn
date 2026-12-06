@@ -35,6 +35,7 @@ On create (changing them later, `PUT /v1/workspaces/{id}/mcp`, is G5.11.7):
 
 - `url` is the server's endpoint (MCP's streamable HTTP transport). Declaring any server switches the workspace's network on and limits it: to its own allow-list if it has one, otherwise to nothing, plus the declared servers, which it reaches only through the proxy (the firewall drops direct connections, G5.11.4). On a declared host, only the declared endpoint is reachable unless the allow-list names the host itself.
 - `secret` names a credential (G5.13) or secret (G5.9) for that host: the agent sees a placeholder, the server receives the token, and with a credential it is the workspace owner's own.
+- Which servers and tools a key may declare at all is its policy's call (G5.14, [policy.md](policy.md)): new keys may not declare `"*"` without one.
 - `tools` lists the tools the workspace may call. `"tools": ["*"]` allows every tool and still logs each call; an empty list allows none (the server can still be initialized and listed).
 - CLI: `cairn create --user alice@corp --mcp tickets=https://tickets.internal/mcp --mcp-tools tickets:search_tickets,get_ticket --mcp-secret tickets:TICKETS_TOKEN`; the Go client's `CreateWorkspace.MCP`. The Python SDK and Cairn's own MCP `workspace_create` tool follow.
 
