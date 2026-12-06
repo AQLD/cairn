@@ -18,7 +18,7 @@ default:                       # every key with no entry of its own
   hosts: [pypi.org, files.pythonhosted.org]
   limits: {cpus: 2, memory_mb: 4096, disk_mb: 10240, run_hours: 8}
 
-users:                         # every key acting for this user, together with the key's own entry or the default
+users:                         # every key acting for this user (with the key's own entry, if it has one); in place of the default
   alice@corp.example:
     hosts: [github.com, "*.githubusercontent.com"]
     mcp:
@@ -45,12 +45,13 @@ A missing or empty list allows none of it. With MCP servers and no allow-list, a
 
 ### Which entries apply
 
-For a request made with a key:
+For a request made with a key, the entries that hold are:
 
-1. the key's entry (by ID, else by name), else `default`, else the built-in rule (below);
-2. **and**, when the workspace is for a user who has an entry, that entry too, whichever key names the user: their own key, the company app making a workspace for them, a copy of their save.
+- the key's entry (by ID, else by name), if it has one;
+- the entry of the user the workspace is for, if they have one, whichever key names the user: their own key, the company app making a workspace for them, a copy of their save;
+- with neither, `default`; without a default, the built-in rule (below).
 
-Every entry that applies must allow everything the workspace is given. Limits a request leaves out are filled with the smallest the entries allow.
+Every entry that holds must allow everything the workspace is given. So a user's entry grants an employee more than the default, and a key's entry still bounds what that key may give anyone (the company app's key can give alice only what both its entry and hers allow). Limits a request leaves out are filled with the smallest the entries allow.
 
 The operator's token and admin keys are not held to the policy: they are the ones who apply it.
 
@@ -110,7 +111,7 @@ A refusal is `403 forbidden`, naming what was refused and which entry refused it
 | ID | Proves |
 | --- | --- |
 | G5.14.1 | A key's workspaces get only the hosts, MCP servers, tools, credentials and Docker its entry grants; anything else is `forbidden`, named, and audited. |
-| G5.14.2 | A user's entry holds for every key acting for that user. |
+| G5.14.2 | A user's entry holds for every key acting for that user, and grants more than the default. |
 | G5.14.3 | Copy and adopt are checked like create. |
 | G5.14.4 | New keys without an entry get no Docker and no `"*"` tools; older keys are listed and unchanged until a `default` holds them. |
 | G5.14.5 | No key can apply or read the policy; admin keys can, and are not held to it. |

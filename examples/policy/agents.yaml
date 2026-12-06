@@ -5,13 +5,14 @@
 # Requests can only ask for less than this allows. docs/design/policy.md
 version: 1
 
-# Every key with no entry of its own.
+# Workspaces whose key and user have no entry of their own.
 default:
   hosts: [pypi.org, files.pythonhosted.org, registry.npmjs.org]
   limits: {cpus: 2, memory_mb: 4096, disk_mb: 10240, run_hours: 8}
 
-# Each employee: whichever key acts for them (their agent's own key, or the
-# company app's) is held to their entry as well.
+# Each employee: their workspaces get what their entry grants (in place of
+# the default), whichever key acts for them: their agent's own key, or the
+# company app's, which is also held to its own entry below.
 users:
   alice@corp.example:
     hosts: [pypi.org, github.com, "*.githubusercontent.com"]

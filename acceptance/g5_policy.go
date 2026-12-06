@@ -119,21 +119,35 @@ func init() {
 		e.Must(err)
 		url, _ := e.endpoint()
 		alice := client.New(url, k.Token)
-		apply(e, client.PolicyDocument{Version: 1, Users: map[string]client.Policy{"alice@corp.example": {Hosts: []string{"pypi.org"}}}})
+		doc := client.PolicyDocument{Version: 1,
+			Default: &client.Policy{Hosts: []string{"pypi.org"}},
+			Users:   map[string]client.Policy{"alice@corp.example": {Hosts: []string{"*"}}}}
+		apply(e, doc)
 
-		_, err = alice.CreateWorkspace(e.Ctx, client.CreateWorkspace{Network: true})
-		refusedBy(e, err, "no allow-list", "user alice@corp.example")
+		// alice's entry grants what the default does not (the open network),
+		// to her own key and to the app acting for her
+		_, err = alice.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "hers", Network: true})
+		e.Must(err)
+		_, err = app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "for-alice", Network: true, User: "alice@corp.example"})
+		e.Must(err)
+		// and refuses, whichever key, what it does not grant
+		_, err = alice.CreateWorkspace(e.Ctx, client.CreateWorkspace{Docker: true})
+		refusedBy(e, err, "Docker", "user alice@corp.example")
+		_, err = app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Docker: true, User: "alice@corp.example"})
+		refusedBy(e, err, "Docker", "user alice@corp.example")
+		// bob has no entry: the default
+		_, err = app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Network: true, User: "bob@corp.example"})
+		refusedBy(e, err, "no allow-list", "the default policy")
+		Equal(e, "workspaces after the refusals", workspaceCount(e), 2)
+		Equal(e, "the app key's refusals on record", len(policyAudit(e, appKey.ID, "policy_refused")), 2)
+
+		// an entry for the app's key bounds what it gives anyone, alice too
+		doc.Keys = map[string]client.Policy{"company-app": {Hosts: []string{"pypi.org"}}}
+		apply(e, doc)
 		_, err = app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Network: true, User: "alice@corp.example"})
-		refusedBy(e, err, "no allow-list", "user alice@corp.example")
-		Equal(e, "workspaces after the refusals", workspaceCount(e), 0)
-		Equal(e, "the app key's refusal on record", len(policyAudit(e, appKey.ID, "policy_refused")), 1)
-
-		// what alice may have, and what the app may give bob
-		_, err = alice.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "plain"})
+		refusedBy(e, err, "no allow-list", "key company-app")
+		_, err = alice.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "hers-2", Network: true})
 		e.Must(err)
-		bobs, err := app.CreateWorkspace(e.Ctx, client.CreateWorkspace{Network: true, User: "bob@corp.example"})
-		e.Must(err)
-		Equal(e, "bob's workspace has the network", bobs.Network, true)
 	})
 
 	register("G5.14.3", func(e *Env) {
