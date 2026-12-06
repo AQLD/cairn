@@ -1,0 +1,9 @@
+version: 1
+default:                                   # everyone without an entry of their own
+  hosts: [pypi.org, files.pythonhosted.org]
+  limits: {cpus: 2, memory_mb: 4096, run_hours: 8}
+users:
+  alice@corp.example:                      # alice's agent may also reach GitHub, with her own token
+    hosts: [pypi.org, files.pythonhosted.org, api.github.com]
+    credentials: [GITHUB_TOKEN]
+    limits: {cpus: 2, memory_mb: 4096, run_hours: 8}
