@@ -453,8 +453,8 @@ type rule struct {
 }
 
 // rulesFor returns the policies that hold for the caller making a workspace
-// for user: its key's entry (or the default, or the built-in rule), and the
-// user's entry.
+// for user: its key's entry and the user's entry, or with neither the
+// default, or the built-in rule.
 func (e *Engine) rulesFor(ctx context.Context, user string) ([]rule, error) {
 	c, ok := CallerOf(ctx)
 	if !ok || c.KeyID == "" || c.Scope == ScopeAdmin {
@@ -468,18 +468,24 @@ func (e *Engine) rulesFor(ctx context.Context, user string) ([]rule, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The entries naming this key and this workspace's user both hold; the
+	// default stands in only when neither has one, so a user's entry grants
+	// what the default does not (and a key's entry still bounds what that
+	// key may give any user).
 	var out []rule
-	switch {
-	case d.keyEntry(k) != nil:
-		out = append(out, rule{name: fmt.Sprintf("the policy for key %s (%s)", k.Name, k.ID), policy: d.keyEntry(k), subject: "keys[" + k.Name + "]"})
-	case d != nil && d.Default != nil:
-		out = append(out, rule{name: "the default policy", policy: d.Default, subject: "default"})
-	default:
-		out = append(out, rule{name: "the built-in rule for keys without a policy", legacy: k.Legacy, subject: "built-in"})
+	if p := d.keyEntry(k); p != nil {
+		out = append(out, rule{name: fmt.Sprintf("the policy for key %s (%s)", k.Name, k.ID), policy: p, subject: "keys[" + k.Name + "]"})
 	}
 	if user != "" && d != nil {
 		if p, ok := d.Users[user]; ok {
 			out = append(out, rule{name: "the policy for user " + user, policy: &p, subject: "users[" + user + "]"})
+		}
+	}
+	if len(out) == 0 {
+		if d != nil && d.Default != nil {
+			out = append(out, rule{name: "the default policy", policy: d.Default, subject: "default"})
+		} else {
+			out = append(out, rule{name: "the built-in rule for keys without a policy", legacy: k.Legacy, subject: "built-in"})
 		}
 	}
 	return out, nil
