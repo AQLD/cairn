@@ -2,12 +2,14 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -71,8 +73,9 @@ func validateMCP(servers []MCPServer) error {
 // mcpServerFor is the declared server a request goes to, or nil: same
 // scheme, host and port, and a path at or under the server's.
 func (p *proxy) mcpServerFor(scheme, target, path string) *MCPServer {
-	for i := range p.spec.MCP {
-		s := &p.spec.MCP[i]
+	servers := p.mcpServers()
+	for i := range servers {
+		s := &servers[i]
 		u, err := url.Parse(s.URL)
 		if err != nil || u.Scheme != scheme {
 			continue
@@ -90,7 +93,7 @@ func (p *proxy) mcpServerFor(scheme, target, path string) *MCPServer {
 
 // mcpHost reports whether host is one of the declared servers' hosts.
 func (p *proxy) mcpHost(host string) bool {
-	for _, s := range p.spec.MCP {
+	for _, s := range p.mcpServers() {
 		if u, err := url.Parse(s.URL); err == nil && u.Hostname() == host {
 			return true
 		}
@@ -397,4 +400,74 @@ func (p *proxy) noteMCP(r *http.Request, s *MCPServer, c *mcpCall, status, why s
 		err = fmt.Errorf("%s", why)
 	}
 	p.e.note(p.e.asOwner(r.Context(), p.ws), p.ws, "mcp_call", summary, err, data)
+}
+
+// SetMCP replaces the MCP servers a workspace may use and the tools on each
+// (G5.11.7). The declarations belong to the workspace: recorded first, they
+// reach its proxy on the next request, without a restart; copies get them,
+// restarts keep them, and a rewind leaves them as they are now. Only a
+// workspace made with MCP servers runs behind the gateway, so only it can
+// change them, and emptying the list never opens its network. A server's
+// secret must be one the workspace was made with: its placeholder is in the
+// workspace's environment from its start. The caller's policy is checked
+// (G5.14.6).
+func (e *Engine) SetMCP(ctx context.Context, id string, servers []MCPServer) (*Workspace, error) {
+	if servers == nil {
+		servers = []MCPServer{}
+	}
+	if len(servers) > 0 {
+		if err := validateMCP(servers); err != nil {
+			return nil, err
+		}
+	}
+	e.specMu.Lock()
+	defer e.specMu.Unlock()
+	w, err := e.liveWorkspace(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	spec, err := specOf(w)
+	if err != nil {
+		return nil, err
+	}
+	if !spec.MCPGateway && len(spec.MCP) == 0 {
+		return nil, fmt.Errorf("%w: workspace %s was made without MCP servers, so it does not run behind the MCP gateway: declare them when making a workspace", ErrConflict, id)
+	}
+	for _, s := range servers {
+		if s.Secret != "" && !slices.Contains(spec.Secrets, s.Secret) {
+			return nil, fmt.Errorf("%w: MCP server %s: credential %s is not one this workspace was made with (its credentials are fixed when it is made)", ErrInvalid, s.Name, s.Secret)
+		}
+	}
+	if err := e.checkPolicy(ctx, "mcp_change", id, spec.User, asked{MCP: servers}, nil); err != nil {
+		return nil, err
+	}
+	old := spec.MCP
+	spec.MCP, spec.MCPGateway = servers, true
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.store.SetSpec(ctx, id, raw); err != nil {
+		return nil, err
+	}
+	e.liveMCP.Store(id, servers) // the running proxy's next request sees it
+	names := func(l []MCPServer) []string {
+		out := []string{}
+		for _, s := range l {
+			out = append(out, s.Name+"("+strings.Join(s.Tools, ",")+")")
+		}
+		return out
+	}
+	e.note(ctx, id, "mcp_change", fmt.Sprintf("MCP servers: %s → %s", strings.Join(names(old), " "), strings.Join(names(servers), " ")), nil,
+		map[string]any{"before": names(old), "after": names(servers)})
+	return e.GetWorkspace(ctx, id)
+}
+
+// mcpServers is what the workspace's proxy checks now: the declarations as
+// last changed, or as it started with.
+func (p *proxy) mcpServers() []MCPServer {
+	if v, ok := p.e.liveMCP.Load(p.ws); ok {
+		return v.([]MCPServer)
+	}
+	return p.spec.MCP
 }

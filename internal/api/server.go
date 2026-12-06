@@ -197,6 +197,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/workspaces/{id}", s.deleteWorkspace)
 	s.mux.HandleFunc("POST /v1/workspaces/{id}/pause", s.pauseWorkspace)
 	s.mux.HandleFunc("PUT /v1/workspaces/{id}/quota", s.setQuota)
+	s.mux.HandleFunc("PUT /v1/workspaces/{id}/mcp", s.setMCP)
 	s.mux.HandleFunc("GET /v1/workspaces/{id}/events", s.listEvents)
 	s.mux.HandleFunc("GET /v1/events", s.allEvents)
 	s.mux.HandleFunc("GET /v1/workspaces/{id}/terminal", s.terminal)
@@ -334,6 +335,23 @@ func (s *Server) setQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws, err := s.eng.SetQuota(r.Context(), r.PathValue("id"), &q)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ws)
+}
+
+// setMCP replaces a workspace's MCP servers and their tools; the proxy
+// applies them from the next request (G5.11.7).
+func (s *Server) setMCP(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MCP []engine.MCPServer `json:"mcp"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	ws, err := s.eng.SetMCP(r.Context(), r.PathValue("id"), req.MCP)
 	if err != nil {
 		s.fail(w, err)
 		return

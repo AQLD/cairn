@@ -77,7 +77,7 @@ func writePin(dir, workspace, remote string) error {
 // workspaceFirst lists commands whose first positional argument is a workspace.
 var workspaceFirst = map[string]bool{
 	"exec": true, "put": true, "get": true, "push": true, "pull": true, "save": true, "saves": true,
-	"pause": true, "rm": true, "log": true, "preview": true,
+	"pause": true, "rm": true, "log": true, "preview": true, "set-mcp": true,
 }
 
 // workspacePos is where a command takes its workspace, or -1.

@@ -72,6 +72,8 @@ func (e *Engine) SetQuota(ctx context.Context, id string, q *Quota) (*Workspace,
 	if err := q.validate(); err != nil {
 		return nil, err
 	}
+	e.specMu.Lock()
+	defer e.specMu.Unlock()
 	w, err := e.liveWorkspace(ctx, id)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,6 @@
 # MCP gateway: the tools a workspace may call, enforced and on record
 
-Status: G5.11.1–4 built (declarations on create, the proxy's checks, `tools/list` filtering, the owner's credentials, the audit). G5.11.5–9 follow, one scenario family each.
+Status: G5.11.1–4 built (declarations on create, the proxy's checks, `tools/list` filtering, the owner's credentials, the audit) and G5.11.7 (declarations kept, copied and changed live). G5.11.5, G5.11.6, G5.11.8 and G5.11.9 follow.
 
 ## The problem
 
@@ -24,7 +24,7 @@ workspace (gVisor)                         engine (host)                        
 
 ### Declaring servers
 
-On create (changing them later, `PUT /v1/workspaces/{id}/mcp`, is G5.11.7):
+On create, and changed later with `PUT /v1/workspaces/{id}/mcp` (`cairn set-mcp WS --mcp …`, the Go client's `SetMCP`; G5.11.7):
 
 ```json
 "mcp": [
@@ -69,7 +69,10 @@ Argument values are not recorded: they are what the agent sent, and may be what 
 - **The declarations belong to the workspace, not to its saves.** A rewind (resume of an older save) keeps the workspace's current declarations: rewinding must never widen access that an operator has since narrowed, nor narrow it behind their back.
 - **Copies** get the source workspace's declarations at the time of the copy, and its secrets by name, only if the caller's key may use them (as G5.9.8).
 - **Saves** record the declared server names, for the audit only.
-- Changing a declaration takes effect on the next request, without restarting the workspace.
+- Changing the declarations takes effect on the next request, without restarting the workspace: the new list is recorded first, then handed to the workspace's running proxy.
+- Only a workspace made with MCP servers runs behind the gateway, so only it can change them; emptying the list leaves its network limited to its allow-list (none, if it had none).
+- A server's `secret` must be one the workspace was made with: its placeholder is in the workspace's environment from its start.
+- Every change is in the audit (`mcp_change`, before and after), and is checked against the key's policy like create (G5.14.6).
 
 ## What this does not cover
 
@@ -98,7 +101,7 @@ Argument values are not recorded: they are what the agent sent, and may be what 
 | G5.11.4 | A server that isn't declared is unreachable; a request to a declared host on another path is not read as that server's MCP. |
 | G5.11.5 | The workspace and its saves never hold the server's token (the byte scan of G5.9.2). |
 | G5.11.6 | Batches: allowed and refused calls in one batch get the right answers; malformed or oversized bodies are refused. |
-| G5.11.7 | Declarations survive an engine restart; a copy gets them; a rewind keeps the current ones; changing them applies to the next request. |
+| G5.11.7 | Declarations survive an engine restart (.1); a copy gets them (.2); a rewind keeps the current ones (.3); changing them applies to the next request, without a restart (.4). |
 | G5.11.8 | `resources/*` and `prompts/*` are refused unless declared, and unknown methods are refused. |
 | G5.11.9 | After a rewind, the tool calls made since the save are listed as not undone. |
 
