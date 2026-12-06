@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 39 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
-| E4 | 90 | 1 | 1 |
+| E4 | 91 | 1 | 1 |
 | E5 | 3 | 2 | 0 |
 | later | 0 | 2 | 0 |
 
@@ -481,6 +481,7 @@ An operator can install, observe and upgrade Cairn without surprises. Gate: **E4
 - 📂 **G10.18** Commands name a workspace by its name · E3
   - ✅ **G10.18.1** exec and save take a workspace's name · E3
   - ✅ **G10.18.2** A name two workspaces share is refused, listing both · E3
+- ✅ **G10.19** The JavaScript and TypeScript SDK drives the API · E4 · needs node
 - ✅ **G10.16** The engine reports what its data really uses on disk, per workspace · E3
 
 ## G18 Every step can be rewound

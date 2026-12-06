@@ -20,6 +20,7 @@ Start with [ROADMAP.md](ROADMAP.md) (milestones E0–E5 and their gates) and [do
 | `internal/failpoint/` | Named crash points for recovery tests. |
 | `client/` | Public Go client. The CLI and the acceptance suite use it, so tests exercise the real API. |
 | `sdk/python/` | Python client (standard library only). Its tests run against a real engine, and inside the acceptance suite as G10.10. |
+| `sdk/typescript/` | JavaScript and TypeScript client (no dependencies; plain ES modules with hand-written types, Node 18+). Its tests run against a real engine, and inside the acceptance suite as G10.19. |
 | `cmd/cairnd`, `cmd/cairn` | Engine daemon and CLI. The CLI talks to the engine only through the API. |
 | `cmd/cairn-init` | Process 1 inside every gVisor workspace: starts commands, reaps orphans, enforces the memory limit. Installed next to `cairnd`. |
 | `internal/tools/testplan` | Generates `docs/test-plan.md` from the catalog. |
@@ -36,7 +37,7 @@ make accept      # full acceptance run, verbose summary
 make bench       # benchmarks
 make chaos       # real kill -9 rounds against a cairnd process (ROUNDS=200 make chaos)
 make plan        # regenerate docs/test-plan.md (commit the result)
-make sdk-test    # Python SDK tests against a fresh cairnd
+make sdk-test    # Python and JavaScript SDK tests against a fresh cairnd
 make run         # cairnd on ./data with the host runtime, localhost only
 go run ./cmd/cairn up --build   # this checkout's engine in Docker with gVisor (macOS or Linux, no VM)
 CAIRN_TEST_DOCKER_IMAGE=cairnd:local go test ./acceptance -run 'TestEndGoals/G10_/G10.11_'   # cairn up scenarios

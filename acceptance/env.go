@@ -327,6 +327,14 @@ func (e *Env) has(n spec.Need) (bool, string) {
 		return err == nil, fmt.Sprintf("this host cannot share templates: %v", err)
 	case spec.NeedInProcess:
 		return e.Engine != nil, "running against CAIRN_ENDPOINT"
+	case spec.NeedNode:
+		out, err := exec.Command("node", "-e", "process.stdout.write(process.versions.node)").Output()
+		if err != nil {
+			return false, "node is not installed"
+		}
+		major, _, _ := strings.Cut(string(out), ".")
+		n, _ := strconv.Atoi(major)
+		return n >= 18, "node " + string(out) + " is older than 18"
 	case spec.NeedPython:
 		_, err := exec.LookPath("python3")
 		return err == nil, "python3 is not installed"

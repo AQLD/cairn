@@ -53,6 +53,7 @@ const (
 	NeedMultiServer   Need = "multi_server"   // more than one engine server
 	NeedRealAgent     Need = "real_agent"     // a real coding agent driving the engine
 	NeedPython        Need = "python"         // python3, for the Python SDK's tests
+	NeedNode          Need = "node"           // Node.js 18 or newer, for the JavaScript SDK's tests
 	NeedAgentTools    Need = "agent_tools"    // a template with a browser and document tools (CAIRN_TEST_AGENT_TOOLS)
 	NeedNativeUp      Need = "native_up"      // Linux, root and runsc on PATH: cairn up runs cairnd straight on the host
 	NeedSystemd       Need = "systemd"        // Linux, root, systemd as init and runsc on PATH: install.sh --server runs the engine as a service

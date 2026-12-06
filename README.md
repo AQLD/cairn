@@ -192,11 +192,11 @@ Every download is checked: Cairn's against the release's SHA256SUMS (and its sig
 - Preview links to a port inside a workspace (`cairn preview WORKSPACE PORT`), WebSockets included, for people to open what an agent built
 - An MCP gateway: the internal MCP servers and tools a workspace may call, enforced by the engine and audited (`cairn create --mcp tickets=URL --mcp-tools tickets:search_tickets`)
 - The API over HTTPS (`cairnd --tls-cert --tls-key`, renewed certificates picked up without a restart; clients trust a private CA with `CAIRN_CA_CERT`)
-- REST API, CLI, MCP server and Python SDK; `cairn setup` connects Claude Code, Codex, pi and Cursor
+- REST API, CLI, MCP server, Python SDK and JavaScript/TypeScript SDK ([sdk/typescript](sdk/typescript), no dependencies, Node 18+, Bun, Deno); `cairn setup` connects Claude Code, Codex, pi and Cursor
 - Signed releases with a bill of materials ([docs/verify.md](docs/verify.md))
 - Runs on a laptop with Docker (`cairn up`), on a Linux server, or on Kubernetes ([deploy/helm](deploy/helm))
 
-Not yet: a TypeScript SDK and a scheduler spreading workspaces over many servers. [ROADMAP.md](ROADMAP.md) has the order.
+Not yet: a scheduler spreading workspaces over many servers. [ROADMAP.md](ROADMAP.md) has the order.
 
 ## Security
 
