@@ -74,7 +74,9 @@ jobs:
             if [ "$in" = "$SHARD" ]; then pick="$pick${pick:+|}$g"; fi
           done
           echo "goals in this shard: $pick" >> "$GITHUB_STEP_SUMMARY"
-          sudo env "PATH=$PATH" CAIRN_TEST_LEAKS=fail CAIRN_TEST_PARALLEL=4 \
+          # CAIRN_TEST_ENGINE_LOG: a failing scenario prints its engine's log, so a
+          # one-off failure (an internal error) can be understood from this run
+          sudo env "PATH=$PATH" CAIRN_TEST_LEAKS=fail CAIRN_TEST_PARALLEL=4 CAIRN_TEST_ENGINE_LOG=1 \
             CAIRN_PREVIOUS_CAIRND="$RUNNER_TEMP/previous-bin/cairnd" CAIRN_PREVIOUS_INIT="$RUNNER_TEMP/previous-bin/cairn-init" \
             devenv/accept-runsc.sh "$PWD" -v -timeout 35m -parallel 4 -run "TestEndGoals/G($pick)_" 2>&1 | tee accept.log
       - name: Summary
@@ -139,7 +141,9 @@ jobs:
       - name: A kind cluster with the image
         shell: bash
         run: |
-          kind version && helm version --short && kubectl version --client | head -1
+          # sed, not head: head exits after one line, and with pipefail kubectl's
+          # SIGPIPE (141) failed the job before the cluster was made
+          kind version && helm version --short && kubectl version --client | sed -n 1p
           kind create cluster --name cairn --wait 120s
           kind load docker-image cairnd:ci --name cairn
       - name: helm install, ready within five minutes

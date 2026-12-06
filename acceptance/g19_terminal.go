@@ -3,6 +3,7 @@ package acceptance
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -23,6 +24,25 @@ func (sc *screen) waitFor(e *Env, s string) {
 	for !strings.Contains(sc.String(), s) {
 		if time.Now().After(deadline) {
 			e.T.Fatalf("the terminal never showed %q; it showed:\n%s", s, sc.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// waitForNumber waits until the output shows marker followed by a number, and
+// returns the number. Waiting for the marker alone is not enough: the terminal
+// echoes the typed line (echo shell=$$) before the shell prints its answer,
+// and on a loaded host the two arrive apart (G19.3.3 read "" as the PID).
+func (sc *screen) waitForNumber(e *Env, marker string) string {
+	e.T.Helper()
+	re := regexp.MustCompile(regexp.QuoteMeta(marker) + `([0-9]+)`)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if m := re.FindAllStringSubmatch(sc.String(), -1); m != nil {
+			return m[len(m)-1][1]
+		}
+		if time.Now().After(deadline) {
+			e.T.Fatalf("the terminal never showed %s and a number; it showed:\n%s", marker, sc.String())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -95,16 +115,15 @@ func init() {
 		ws := e.Workspace("jobs")
 		t, sc := openTerm(e, e.C, ws.ID, 24, 80)
 		typeLine(e, t, "nohup sh -c 'while :; do sleep 1; done' >/dev/null 2>&1 & echo kept=$!")
-		sc.waitFor(e, "kept=")
+		kept := sc.waitForNumber(e, "kept=")
 		typeLine(e, t, "sleep 601 & echo bg=$!")
-		sc.waitFor(e, "bg=")
+		sc.waitForNumber(e, "bg=")
 		typeLine(e, t, "sleep 602")
 		time.Sleep(500 * time.Millisecond)
 		_, err := t.Write([]byte{0x1a})
 		e.Must(err) // Ctrl-Z: a stopped job
 		typeLine(e, t, "echo stopped-done")
 		sc.waitFor(e, "stopped-done")
-		kept := field(sc.String(), "kept=")
 		if runningCount(e, ws.ID, "sleep 601") != 1 || runningCount(e, ws.ID, "sleep 602") != 1 {
 			e.T.Fatal("the background or stopped job is not there before the terminal closes: nothing to check")
 		}
@@ -126,12 +145,9 @@ func init() {
 		ws := e.Workspace("closing")
 		t, sc := openTerm(e, e.C, ws.ID, 24, 80)
 		typeLine(e, t, "nohup sh -c 'while :; do sleep 1; done' >/dev/null 2>&1 & echo kept=$!")
-		sc.waitFor(e, "kept=")
+		kept := sc.waitForNumber(e, "kept=")
 		typeLine(e, t, "echo shell=$$; sleep 600")
-		sc.waitFor(e, "shell=")
-		out := sc.String()
-		kept := field(out, "kept=")
-		shell := field(out, "shell=")
+		shell := sc.waitForNumber(e, "shell=")
 		// the shell prints its PID, then starts the job: on a loaded host
 		// that takes a moment
 		deadline := time.Now().Add(10 * time.Second)
@@ -181,11 +197,9 @@ func init() {
 		ws := e.Workspace("lost-close")
 		t, sc := openTerm(e, e.C, ws.ID, 24, 80)
 		typeLine(e, t, "nohup sh -c 'while :; do sleep 1; done' >/dev/null 2>&1 & echo kept=$!")
-		sc.waitFor(e, "kept=")
+		kept := sc.waitForNumber(e, "kept=")
 		typeLine(e, t, "echo shell=$$; sleep 600")
-		sc.waitFor(e, "shell=")
-		out := sc.String()
-		kept, shell := field(out, "kept="), field(out, "shell=")
+		shell := sc.waitForNumber(e, "shell=")
 		// the shell prints its PID, then starts the job: on a loaded host
 		// that takes a moment (as in G19.3.3)
 		deadline := time.Now().Add(10 * time.Second)
@@ -230,20 +244,6 @@ func init() {
 		typeLine(e, t, "echo mine-$((1+1))")
 		sc.waitFor(e, "mine-2")
 	})
-}
-
-// field returns the number after a marker in terminal output.
-func field(out, marker string) string {
-	i := strings.LastIndex(out, marker)
-	if i < 0 {
-		return ""
-	}
-	rest := out[i+len(marker):]
-	end := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
-	if end < 0 {
-		return rest
-	}
-	return rest[:end]
 }
 
 func fmtEvent(ev client.Event) string { return fmt.Sprintf("%s %v", ev.Summary, ev.Data) }
