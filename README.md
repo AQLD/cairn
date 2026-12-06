@@ -25,48 +25,78 @@ Cairn is an open-source engine that gives every agent, for example each of your 
 
 ## Five-minute quickstart on Kubernetes
 
+The platform team decides what employees' agents may reach, in one file kept in git. An agent can ask for less than that file allows, never more.
+
 Needs a cluster where you can run a privileged pod (gVisor comes inside the engine image; nodes need nothing installed), `kubectl`, `helm`, and the `cairn` CLI (`curl -fsSL https://raw.githubusercontent.com/AQLD/cairn/main/install.sh | sh`).
 
+**As the platform team:**
+
 ```sh
-# 1. install: one command; the chart makes an API token
-helm install cairn deploy/helm/cairn -n cairn --create-namespace --wait   # from a checkout
-#   or, from a release: helm install cairn oci://ghcr.io/aqld/charts/cairn --version <X.Y.Z> -n cairn --create-namespace --wait
+# 1. the policy: what each employee's agent may reach (keep it in git, review changes like code)
+cat > agents.yaml <<'POLICY'
+version: 1
+default:                                   # everyone without an entry of their own
+  hosts: [pypi.org, files.pythonhosted.org]
+  limits: {cpus: 2, memory_mb: 4096, run_hours: 8}
+users:
+  alice@corp.example:                      # alice's agent may also reach GitHub, with her own token
+    hosts: [pypi.org, files.pythonhosted.org, api.github.com]
+    credentials: [GITHUB_TOKEN]
+    limits: {cpus: 2, memory_mb: 4096, run_hours: 8}
+POLICY
+
+# 2. install with the policy: the chart makes an API token and a ConfigMap the engine enforces
+helm install cairn deploy/helm/cairn -n cairn --create-namespace --set-file policy=agents.yaml --wait   # from a checkout
+#   or, from a release: helm install cairn oci://ghcr.io/aqld/charts/cairn --version <X.Y.Z> -n cairn --create-namespace --set-file policy=agents.yaml --wait
 kubectl -n cairn port-forward svc/cairn 7420:7420 &
 export CAIRN_ENDPOINT=http://127.0.0.1:7420
 export CAIRN_TOKEN=$(kubectl -n cairn get secret cairn-token -o jsonpath='{.data.token}' | base64 -d)
+cairn policy                                         # what is in force, and who applied it
 
-# 2. give an employee's agent its own key: it sees only its own workspaces, and acts as alice
+# 3. alice's agent gets its own key: it sees only its own workspaces, and acts as alice
 cairn key create alice --scope write --own --user alice@corp.example   # prints alice's token once
 
-# 3. alice's GitHub token stays in a Kubernetes Secret; Cairn records only where it is
+# 4. alice's GitHub token stays in a Kubernetes Secret; Cairn records only where it is
 kubectl -n cairn create secret generic alice-github --from-literal=token=<alice's GitHub token>
 cairn credential set GITHUB_TOKEN --user alice@corp.example --ref k8s://cairn/alice-github/token --host api.github.com
+```
 
-# 4. as alice's agent: a computer that reaches only PyPI and GitHub, with her token
+**As alice's agent**, with only its own key:
+
+```sh
 export CAIRN_TOKEN=<alice's Cairn token>
 ws=$(cairn create --allow pypi.org --allow files.pythonhosted.org --allow api.github.com --secret GITHUB_TOKEN)
 cairn exec $ws -- pip install requests              # works
-cairn exec $ws -- python3 -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"   # refused: not on the list
+cairn exec $ws -- python3 -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"   # refused: not on its list
 cairn exec $ws -- sh -c 'echo $GITHUB_TOKEN'        # a placeholder; requests to api.github.com carry alice's token
+cairn create --network                               # forbidden: the policy allows no open network
+cairn create --cpus 8 --docker                       # forbidden: past the policy's limits, and no Docker
+```
 
-# 5. as the platform team: who did what
+**Changing what agents may do** is a change to `agents.yaml`, reviewed in git, then `helm upgrade cairn … --set-file policy=agents.yaml`: the engine applies it within about a minute, without a restart, and records the apply in the audit. While the chart sets the policy, no API call or key can grant anything else. Without Kubernetes, `cairn apply -f agents.yaml` shows the diff and applies it ([docs/design/policy.md](docs/design/policy.md)).
+
+```sh
+# as the platform team: who did what, and what was refused
 export CAIRN_TOKEN=$(kubectl -n cairn get secret cairn-token -o jsonpath='{.data.token}' | base64 -d)
 cairn audit --since 1h                               # or open http://127.0.0.1:7420/audit
 ```
 
 ## A company trial
 
-What a platform team does to give five employees' agents their own computers, end to end on a fresh cluster (kind in a 4 vCPU / 6 GB VM, engine built from main; a rerun on cloud VMs is coming to [docs/benchmarks.md](docs/benchmarks.md)):
+The quickstart above, end to end with five employees, on a small k3s cluster of two mini PCs (Celeron J4125, 8 GB), engine built from main ([details](docs/benchmarks.md#a-company-on-a-kubernetes-cluster-policy-file-included); a rerun on cloud VMs is coming):
 
 | Step | Result |
 | --- | --- |
-| `helm install`, nothing else set | engine ready in 20 s |
-| A computer for each employee's agent | 0.1 to 0.6 s each |
-| Agent installs a package from an allowed site; a site off the list | 2.8 s; refused |
+| `helm install` with the policy file | engine ready in 22 s |
+| A computer for each employee's agent | 0.3 s each, with the policy's limits when it asks for none |
+| Agent installs a package from an allowed site; a site off the list | 7 s; refused |
+| `--network`, a host, more CPUs or memory, or `--docker` past the policy | `forbidden`, naming the rule; on record |
+| An employee's key, or the admin through the API, applies a policy | refused: the chart's file is the only way |
 | One employee lists or runs a command in another's computer | sees only their own; refused |
 | Idle computers paused; the employee's next command | process still running where it was |
-| Engine pod restarted (upgrade, node drain) | back in 12 s; every employee's files and running processes kept |
-| Security team reads the audit | 43 actions, each with the employee's key; also at `/audit` |
+| Engine pod restarted (upgrade, node drain) | back in 18.5 s; files, running processes and the policy kept |
+| The file changed in git, `helm upgrade` | the new grant in force in about a minute, no restart |
+| Security team reads the audit | every action with the employee's key, every refusal, every policy apply with its diff; also at `/audit` |
 
 Each employee's own credentials and internal MCP tools, on the same kind of cluster (GitHub and the internal MCP servers stood in for by test servers):
 
@@ -84,15 +114,16 @@ Each employee's own credentials and internal MCP tools, on the same kind of clus
 Each line is proven by the scenarios named, run on gVisor on every change.
 
 - **Walled off.** Every workspace is a gVisor sandbox with its own kernel, CPU, memory and disk limits; one cannot see or reach another (G3, G8).
+- **The platform team grants access, in a file.** One policy file kept in git says what each key's and employee's agents may be given: hosts, MCP servers and tools, credentials, Docker, limits. It is applied with `helm --set-file policy=` or `cairn apply` (diff first, recorded in the audit); requests and CLI flags can only ask for less, and every refusal is on record (G5.14, [docs/design/policy.md](docs/design/policy.md)).
 - **Reaches only what you allow.** Network is off by default; switched on, a workspace reaches only an allow-list of names and address ranges, never cloud metadata, and what it tried to reach and was refused is in the audit (G5.4, G15.2).
 - **Uses credentials it never holds.** Secrets are added to outgoing HTTPS requests by the engine; they never land in the workspace, its memory or its saves, and work only for the hosts they are bound to (G5.9, G15.1, [docs/design/secrets.md](docs/design/secrets.md)).
 - **Acts as its employee.** Each workspace belongs to one of your users; their own credentials stay where you keep secrets (Kubernetes Secrets, HashiCorp Vault, AWS Secrets Manager, or files that Vault Agent or a CSI driver writes), Cairn keeps only a reference, and a workspace uses its own user's credentials, never anyone else's (G5.12, G5.13).
-- **Calls only the MCP tools you allow.** A workspace reaches only the internal MCP servers declared for it, and on each only the tools on its list; other tools are refused and hidden, and every call is recorded (G5.11, [docs/design/mcp-gateway.md](docs/design/mcp-gateway.md)).
+- **Calls only the MCP tools you allow.** A workspace reaches only the internal MCP servers declared for it, and on each only the tools on its list; other tools are refused and hidden, every call is recorded, and the list can change without a restart (G5.11, [docs/design/mcp-gateway.md](docs/design/mcp-gateway.md)).
 - **Every action on record.** Each caller has its own scoped, revocable API key; every action is recorded with the key that made it, `cairn audit` and a read-only page at `/audit` show it by time, workspace and key, and `cairnd --audit-log` copies it to a file or syslog for your SIEM (G5.7, G5.8).
 - **Shows people what the agent built.** `cairn preview WORKSPACE 3000` gives a link that opens the app or dev server inside the workspace in a browser, with no API key, even with the workspace's network off and the app listening only on localhost; each link opens one port of one workspace until it expires (G19.4, [docs/previews.md](docs/previews.md)).
 - **Never loses work.** Save files, memory and running programs; resume, rewind or copy, on the same server or another after the first is lost (G1, G2, G7.17, G18). Hitting a quota or running out of memory costs processes, not the workspace (G3.2, G3.3).
 
-Not yet: database credentials the agent never holds (today only HTTP(S)), changing a workspace's MCP servers after it is made, and a scheduler spreading workspaces over many servers.
+Not yet: database credentials the agent never holds (today only HTTP(S)), and a scheduler spreading workspaces over many servers.
 
 ## How it works
 
@@ -190,7 +221,8 @@ Every download is checked: Cairn's against the release's SHA256SUMS (and its sig
 - Secrets a workspace uses but never holds (`cairn secret set GITHUB_TOKEN --host github.com`, then `secrets` on create): it gets a placeholder, swapped for the value only on requests to the secret's hosts, so no disk, save or copy carries it
 - Credentials owned by each of your users, kept in Kubernetes Secrets, Vault, AWS Secrets Manager or files, and used only by that user's workspaces (`cairn credential set GITHUB_TOKEN --user alice@corp --ref vault://secret/agents/alice#github_token --host github.com`)
 - Preview links to a port inside a workspace (`cairn preview WORKSPACE PORT`), WebSockets included, for people to open what an agent built
-- An MCP gateway: the internal MCP servers and tools a workspace may call, enforced by the engine and audited (`cairn create --mcp tickets=URL --mcp-tools tickets:search_tickets`)
+- An MCP gateway: the internal MCP servers and tools a workspace may call, enforced by the engine and audited (`cairn create --mcp tickets=URL --mcp-tools tickets:search_tickets`), changed later without a restart (`cairn set-mcp`)
+- A policy file the platform team applies (`cairn apply -f agents.yaml`, or the Helm chart's `policy`): the only way to grant hosts, MCP tools, credentials, Docker and limits
 - The API over HTTPS (`cairnd --tls-cert --tls-key`, renewed certificates picked up without a restart; clients trust a private CA with `CAIRN_CA_CERT`)
 - REST API, CLI, MCP server, Python SDK and JavaScript/TypeScript SDK ([sdk/typescript](sdk/typescript), no dependencies, Node 18+, Bun, Deno); `cairn setup` connects Claude Code, Codex, pi and Cursor
 - Signed releases with a bill of materials ([docs/verify.md](docs/verify.md))
