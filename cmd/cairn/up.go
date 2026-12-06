@@ -441,15 +441,21 @@ func newToken() string {
 	return hex.EncodeToString(b[:])
 }
 
+// dockerAnswerWithin is how long a daemon may take to answer before it is
+// called hung (a variable for tests).
+var dockerAnswerWithin = 30 * time.Second
+
 func dockerReady(ctx context.Context) error {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return errors.New("docker not found: install Docker Desktop, OrbStack or colima (macOS) or Docker Engine (Linux)")
 	}
 	// a hung daemon never answers: bounded, so doctor and up say so instead
-	// of waiting forever
-	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// of waiting forever. `docker version` asks the daemon one small question;
+	// `docker info` gathers storage and plugin details and took over 10 s on a
+	// busy CI runner whose daemon was fine.
+	qctx, cancel := context.WithTimeout(ctx, dockerAnswerWithin)
 	defer cancel()
-	if out, err := docker(qctx, "info", "-f", "{{.OSType}}"); err != nil {
+	if out, err := docker(qctx, "version", "-f", "{{.Server.Os}}"); err != nil {
 		if qctx.Err() != nil {
 			return errors.New("docker does not answer (its daemon may be hung): restart Docker and try again")
 		}
@@ -465,6 +471,9 @@ func dockerEnv(ctx context.Context, env []string, args ...string) (string, error
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Stdout, cmd.Stderr = &out, &out
+	// once ctx ends, stop waiting for the output too: a child of docker still
+	// holding the pipe would otherwise keep a bounded call waiting forever
+	cmd.WaitDelay = 2 * time.Second
 	if env != nil {
 		cmd.Env = append(os.Environ(), env...)
 	}
