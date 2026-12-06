@@ -208,6 +208,21 @@ CREATE TABLE credentials (
 	PRIMARY KEY (user, name)
 );
 `,
+	// 15: the policy a platform team applied (one document: what each key's
+	// and user's workspaces may be given); keys made before policies existed
+	// are marked so they keep working as they did until it names them
+	`
+CREATE TABLE policy (
+	id         INTEGER PRIMARY KEY CHECK (id = 1),
+	doc        TEXT NOT NULL,
+	sha256     TEXT NOT NULL,
+	applied_by TEXT NOT NULL,
+	source     TEXT NOT NULL,
+	applied_at INTEGER NOT NULL
+);
+ALTER TABLE api_keys ADD COLUMN legacy INTEGER NOT NULL DEFAULT 0;
+UPDATE api_keys SET legacy = 1;
+`,
 }
 
 const (
@@ -790,6 +805,7 @@ type APIKey struct {
 	Own       bool   // may use only the workspaces it made
 	User      string // the user it acts for ("" for none): its workspaces belong to that user
 	RunQuota  int64  // seconds its workspaces may run together (0: no limit)
+	Legacy    bool   // made before policies existed (docs/design/policy.md)
 	CreatedAt time.Time
 	RevokedAt time.Time // zero while it works
 }
@@ -874,7 +890,7 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string, at time.Time) error
 }
 
 func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, scope, hash, own, user, created_at, revoked_at, run_quota_s FROM api_keys `+rest, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, scope, hash, own, user, created_at, revoked_at, run_quota_s, legacy FROM api_keys `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -883,7 +899,7 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 	for rows.Next() {
 		var k APIKey
 		var created, revoked int64
-		if err := rows.Scan(&k.ID, &k.Name, &k.Scope, &k.Hash, &k.Own, &k.User, &created, &revoked, &k.RunQuota); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Scope, &k.Hash, &k.Own, &k.User, &created, &revoked, &k.RunQuota, &k.Legacy); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.Unix(0, created)
@@ -893,6 +909,37 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 		out = append(out, k)
 	}
 	return out, rows.Err()
+}
+
+// PolicyDoc is the applied policy document as stored: its canonical JSON,
+// which the engine reads, and who applied it from where.
+type PolicyDoc struct {
+	JSON      string
+	SHA256    string
+	AppliedBy string
+	Source    string
+	AppliedAt time.Time
+}
+
+// PutPolicyDoc replaces the applied policy.
+func (s *Store) PutPolicyDoc(ctx context.Context, p PolicyDoc) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO policy (id, doc, sha256, applied_by, source, applied_at) VALUES (1, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET doc = excluded.doc, sha256 = excluded.sha256, applied_by = excluded.applied_by,
+		source = excluded.source, applied_at = excluded.applied_at`,
+		p.JSON, p.SHA256, p.AppliedBy, p.Source, p.AppliedAt.UnixNano())
+	return err
+}
+
+// GetPolicyDoc returns the applied policy, or ErrNotFound before any.
+func (s *Store) GetPolicyDoc(ctx context.Context) (PolicyDoc, error) {
+	var p PolicyDoc
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT doc, sha256, applied_by, source, applied_at FROM policy WHERE id = 1`).Scan(&p.JSON, &p.SHA256, &p.AppliedBy, &p.Source, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PolicyDoc{}, ErrNotFound
+	}
+	p.AppliedAt = time.Unix(0, at)
+	return p, err
 }
 
 // Credential is one of a user's credentials: where its value is kept (Ref,

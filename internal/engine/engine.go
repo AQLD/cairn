@@ -139,6 +139,12 @@ type Config struct {
 	// DefaultRunQuota is the run-time quota of workspaces created without
 	// one (0: none).
 	DefaultRunQuota time.Duration
+	// PolicyFile, if set, is the policy document (JSON) this engine enforces,
+	// read at start and whenever it changes; the API then cannot apply one
+	// (docs/design/policy.md). The Helm chart mounts it from a ConfigMap.
+	PolicyFile string
+	// PolicyPoll is how often the policy file is checked (5 s if zero).
+	PolicyPoll time.Duration
 	// RestoreState rebuilds the state database from its last backup and the
 	// data folder (see state.go) if it is missing or damaged; a healthy one is
 	// left alone, so the setting is safe to leave on.
@@ -207,6 +213,8 @@ type Engine struct {
 	uploaderDone chan struct{}
 	engineID     string // this engine, in workspaces' owner records (owner.go)
 	stopQuota    context.CancelFunc
+	stopPolicy   context.CancelFunc
+	policyMu     sync.Mutex // one apply at a time (policy.go)
 	quotaDone    chan struct{}
 	stopOwners   context.CancelFunc
 	ownerDone    chan struct{}
@@ -438,6 +446,23 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 	qctx, qcancel := context.WithCancel(context.Background())
 	e.stopQuota, e.quotaDone = qcancel, make(chan struct{})
 	go e.quotaLoop(qctx)
+	if cfg.PolicyFile != "" {
+		// a policy that cannot be read would leave keys unlimited: refuse to start
+		if err := e.applyPolicyFile(ctx); err != nil {
+			e.stopQuota()
+			<-e.quotaDone
+			st.Close()
+			e.events.Close()
+			return nil, err
+		}
+		pctx, pcancel := context.WithCancel(context.Background())
+		e.stopPolicy = pcancel
+		every := cfg.PolicyPoll
+		if every == 0 {
+			every = 5 * time.Second
+		}
+		go e.watchPolicyFile(pctx, every)
+	}
 	if err := e.startWarm(ctx); err != nil {
 		st.Close()
 		e.events.Close()
@@ -495,6 +520,9 @@ func (e *Engine) Close() error {
 	if e.stopOwners != nil {
 		e.stopOwners()
 		<-e.ownerDone
+	}
+	if e.stopPolicy != nil {
+		e.stopPolicy()
 	}
 	if e.stopQuota != nil {
 		e.stopQuota()
@@ -621,9 +649,6 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 	if err := e.checkKeyQuota(ctx); err != nil {
 		return nil, err
 	}
-	if req.Quota == nil && e.cfg.DefaultRunQuota > 0 {
-		req.Quota = &Quota{RunSeconds: int64(e.cfg.DefaultRunQuota.Seconds())}
-	}
 	if req.Limits.DiskMB != 0 && req.Limits.DiskMB < disk.MinSizeMB {
 		return nil, fmt.Errorf("%w: disk_mb must be at least %d", ErrInvalid, disk.MinSizeMB)
 	}
@@ -633,6 +658,18 @@ func (e *Engine) createWorkspace(ctx context.Context, req CreateRequest) (*Works
 	// the user first: which credentials a workspace may use depends on it
 	if err := e.decideUser(ctx, &req); err != nil {
 		return nil, err
+	}
+	// what the caller's policies allow, before anything the runtime decides,
+	// so a refusal is the same on every runtime (docs/design/policy.md)
+	if err := e.checkPolicy(ctx, "create", "", req.User, asked{Network: req.Network, Egress: req.Egress,
+		Secrets: req.Secrets, MCP: req.MCP, Docker: req.Docker}, &req); err != nil {
+		return nil, err
+	}
+	if req.Quota == nil && e.cfg.DefaultRunQuota > 0 { // after the policy's, which wins
+		req.Quota = &Quota{RunSeconds: int64(e.cfg.DefaultRunQuota.Seconds())}
+	}
+	if req.Limits.DiskMB != 0 && req.Limits.DiskMB < disk.MinSizeMB {
+		return nil, fmt.Errorf("%w: disk_mb must be at least %d", ErrInvalid, disk.MinSizeMB)
 	}
 	if len(req.MCP) > 0 {
 		if err := validateMCP(req.MCP); err != nil {
@@ -832,6 +869,10 @@ func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest,
 	var spec Spec
 	if err := json.Unmarshal(m.Workspace.Spec, &spec); err != nil {
 		return nil, fmt.Errorf("%w: save %s describes its workspace unreadably: %v", ErrCorrupt, saveID, err)
+	}
+	// the caller gets this workspace's settings as if it made it
+	if err := e.checkPolicy(ctx, "adopt", id, spec.User, askedOf(spec), nil); err != nil {
+		return nil, err
 	}
 	e.diskFor(&spec) // its size, in this engine's kind of disk
 	// ours before anything is built: refused while another engine's lease
@@ -2216,6 +2257,10 @@ func (e *Engine) copy(ctx context.Context, saveID string, count int, requestKey 
 	} else if errors.Is(err, store.ErrNotFound) {
 		srcName = sv.WorkspaceID // an older save from elsewhere: default settings
 	} else {
+		return nil, err
+	}
+	// every copy gets the original's settings: the caller must be allowed them
+	if err := e.checkPolicy(ctx, "copy", sv.WorkspaceID, spec.User, askedOf(spec), nil); err != nil {
 		return nil, err
 	}
 	e.diskFor(&spec) // the copy keeps the original's size, in this engine's kind of disk

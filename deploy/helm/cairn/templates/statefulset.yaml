@@ -58,6 +58,9 @@ spec:
             {{- with .Values.previewURL }}
             - --preview-url={{ . }}
             {{- end }}
+            {{- if .Values.policy }}
+            - --policy-file=/etc/cairn/policy/policy.json
+            {{- end }}
             {{- if .Values.saveStore.url }}
             - --save-store={{ .Values.saveStore.url }}
             {{- end }}
@@ -137,6 +140,12 @@ spec:
             - name: templates
               mountPath: /templates-in
               readOnly: true
+            {{- if .Values.policy }}
+            {{- /* the folder, not a subPath: only then does a changed ConfigMap reach the pod */}}
+            - name: policy
+              mountPath: /etc/cairn/policy
+              readOnly: true
+            {{- end }}
             {{- if .Values.credentials.filesSecret }}
             - name: credentials
               mountPath: /etc/cairn/credentials
@@ -145,6 +154,11 @@ spec:
       volumes:
         - name: templates
           emptyDir: {}
+        {{- if .Values.policy }}
+        - name: policy
+          configMap:
+            name: {{ include "cairn.fullname" . }}-policy
+        {{- end }}
         {{- if .Values.credentials.filesSecret }}
         - name: credentials
           secret:

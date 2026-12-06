@@ -1,0 +1,21 @@
+{{- /* The platform team's policy (docs/design/policy.md): what each key's and
+       user's workspaces may be given. The engine reads it from this
+       ConfigMap, applies it whenever it changes, and refuses `cairn apply`:
+       the file in git is the only way to grant access. */}}
+{{- with .Values.policy }}
+{{- $doc := . }}
+{{- if kindIs "string" . }}
+{{- $doc = fromYaml . }}
+{{- if hasKey $doc "Error" }}
+{{- fail (printf "policy is not valid YAML: %s" (get $doc "Error")) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cairn.fullname" $ }}-policy
+  labels:
+    {{- include "cairn.labels" $ | nindent 4 }}
+data:
+  policy.json: {{ toJson $doc | quote }}
+{{- end }}

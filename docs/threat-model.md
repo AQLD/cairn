@@ -45,6 +45,7 @@ The host's operator (root on the server) is trusted. Cairn doesn't defend agains
   - Revoking a key stops it at once and affects no other key (G5.7.2).
   - A read key changes nothing (G5.7.3). Only admin keys manage keys, secrets, templates, the audit log and diagnostics (G5.7.4).
   - An own key sees only the workspaces it made; others look absent (G5.7.5).
+- **Policy** (G5.14, [design](design/policy.md)). The platform team keeps one file in git saying what the workspaces of each key and company user may be given: allow-list hosts, the open network, MCP servers and their tools, credentials, Docker, limits. It is applied with `cairn apply` (diff first, recorded in the audit as `policy_apply` with who and the document's SHA-256) or, on Kubernetes, from the chart's ConfigMap, in which case the API cannot apply at all. Requests and CLI flags can ask only for less: create, copy and adopt are checked before anything is built, and a refusal is `forbidden`, audited as `policy_refused` (G5.14.1–3, G5.14.7). Keys made since policies exist get no Docker and no `"*"` tools without an entry (G5.14.4). Only admins can apply or read the policy (G5.14.5); admin keys and the operator's token are not held to it.
 - **Accountability.** Every action is recorded with the key that made it, across workspaces, and the record outlives restarts and deletions (G5.8).
 
 - **Preview links** (G19.4). A link is a grant signed by the engine (HMAC-SHA256, key in the data folder) for one port of one workspace until it expires, at most 7 days. Making one needs a write key that may use the workspace (G19.4.6). Each preview is its own origin, so one app cannot read another's cookies or the API's; the token becomes an HttpOnly cookie for that host only and is dropped from the address. It never reaches the app, and neither does an Authorization header (G19.4.1). A link for another port or workspace, a forged one and an expired one are refused, and deleting the workspace ends its links (G19.4.2). The engine reaches the port from inside the sandbox, so the workspace needs no network and nothing is opened on the host. Anyone holding a link can open the app until it expires: replacing `preview.key` revokes every link at once.
@@ -67,9 +68,10 @@ These are what Cairn doesn't defend today:
 - **gVisor is the boundary.** A gVisor escape is a host compromise. Keep `runsc` current (`deploy/versions.env`), and note that checkpoints don't restore across gVisor releases ([compatibility.md](compatibility.md)).
 - **Secrets cover HTTP(S) only.** SSH keys and database passwords on raw TCP aren't covered. Clients that pin certificates refuse the proxy, so they fail closed.
 - **Data fetched with a secret lands in the workspace.** A private repository cloned with a token is in the workspace, its saves and its copies. That's intended.
-- **Outbound traffic without an allow-list.** A workspace with network on and no allow-list can send what it holds anywhere. Use an allow-list for anything that reads private data (G12.4).
+- **Outbound traffic without an allow-list.** A workspace with network on and no allow-list can send what it holds anywhere. Use an allow-list for anything that reads private data (G12.4); a policy entry without `"*"` in its hosts refuses such workspaces (G5.14).
 - **Allow-lists are IPv4.** Workspaces have no IPv6.
 - **Open TCP connections don't survive moving to another server.** Tools must retry.
+- **Keys from before policies are not limited** until the applied policy names them or sets a `default` (`cairn policy` lists them). A narrowed policy does not change workspaces already made.
 - **No rate limits per key** beyond the engine-wide limits on concurrent commands and operations.
 - **The operator is trusted.** Root on the host can read workspaces, saves and, with the key file, secrets.
 

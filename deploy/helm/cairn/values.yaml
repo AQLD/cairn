@@ -100,6 +100,14 @@ extraEnv: []
 # only through a port-forward on the viewer's own machine.
 previewURL: ""
 
+# What each key's and company user's workspaces may be given: hosts, MCP
+# servers and tools, credentials, Docker, limits (docs/design/policy.md). Keep
+# the file in git and pass it with `--set-file policy=agents.yaml`, or write
+# it here as a map. Set, it is the only way to grant access: the engine
+# applies it from a ConfigMap whenever it changes (about a minute after
+# `helm upgrade`) and refuses `cairn apply`. Empty: apply with `cairn apply`.
+policy: ""
+
 # How long deleted saves can be undeleted before they are purged.
 retention: 168h
 # How often every save's checksums are re-verified.

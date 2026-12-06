@@ -75,3 +75,41 @@ func TestRefusesNewerDatabase(t *testing.T) {
 		t.Fatalf("want refusal, got %v", err)
 	}
 }
+
+// Keys that existed before policies are marked legacy by the upgrade; keys
+// made after are not (docs/design/policy.md).
+func TestUpgradeMarksOlderKeysLegacy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(migrations) - 1 // the schema just before policies
+	if _, err := db.Exec(strings.Join(migrations[:before], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, before)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO api_keys (id, name, scope, hash, created_at) VALUES ('key_old', 'old', 'write', 'h1', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	if err := st.InsertAPIKey(ctx, APIKey{ID: "key_new", Name: "new", Scope: "write", Hash: "h2", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := st.GetAPIKey(ctx, "key_old")
+	fresh, _ := st.GetAPIKey(ctx, "key_new")
+	if !old.Legacy || fresh.Legacy {
+		t.Fatalf("legacy: old %v, new %v; want true, false", old.Legacy, fresh.Legacy)
+	}
+	if err := st.PutPolicyDoc(ctx, PolicyDoc{JSON: `{"version":1}`, SHA256: "abc", AppliedBy: "operator", Source: "api", AppliedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := st.GetPolicyDoc(ctx); err != nil || p.JSON != `{"version":1}` || p.Source != "api" {
+		t.Fatalf("policy back: %+v %v", p, err)
+	}
+}
