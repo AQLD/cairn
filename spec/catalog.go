@@ -83,6 +83,7 @@ var Catalog = []Scenario{
 			{ID: "G2.6", Title: "Copies of a full save get fresh network identity and randomness", Proves: "Copies never collide on addresses, random seeds or open connections.", Milestone: E2, Needs: []Need{NeedFullSave}},
 			{ID: "G2.7", Title: "The original keeps working while its copies run", Proves: "Copying never disturbs the source workspace.", Milestone: E2},
 			{ID: "G2.8", Title: "Copies keep the random state of the source's processes", Proves: "A random generator seeded before a full save draws the same sequence in the source and every copy (identical branches), while OS randomness (/dev/urandom, getrandom) is fresh in each (G2.6); docs/compatibility.md says which is which.", Milestone: E3, Needs: []Need{NeedFullSave}},
+			{ID: "G2.9", Title: "A copy that cannot be made leaves no workspace behind", Proves: "When copies fail to restore, the copy answers with the reason and none of the half-made workspaces is listed; copying again then works.", Milestone: E2, Needs: []Need{NeedInProcess}},
 		},
 	},
 	{
@@ -319,6 +320,7 @@ var Catalog = []Scenario{
 					{ID: "G7.17.1", Title: "Resuming with adopt brings the workspace back under its own ID and name, files and processes", Proves: "A server that knows the workspace only from the bucket re-creates it from its save, once the lost server's lease has run out (G7.8): the same ID, name, files and (from a full save) running processes.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G7.17.2", Title: "Resuming without adopt is refused and says how to go on", Proves: "Without being asked, a workspace known only from the bucket is never taken over (its server may still run it): the error names adopt and copy, and nothing is created.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G7.17.4", Title: "A server already running adopts a save uploaded after it started", Proves: "Server B is up before server A saves; once A is lost, B resumes A's workspace (and copies the save) from the bucket without a restart or a resync, as in a real failover; a save ID the bucket does not have is still not_found.", Milestone: E3, Needs: []Need{NeedInProcess}},
+					{ID: "G7.17.5", Title: "An adopt the server cannot restore says why and leaves nothing behind", Proves: "When the runtime refuses the save (as gVisor does on a CPU lacking the saving CPU's features), the adopt answers unsupported_by_runtime naming the CPU, the missing features and the quick save; no workspace is left, and adopting it later works.", Milestone: E5, Needs: []Need{NeedInProcess}},
 					{ID: "G7.17.3", Title: "A workspace deleted on this server is never adopted back", Proves: "Resume with adopt of a save whose workspace was deleted here is refused; copying it still works.", Milestone: E3},
 				}},
 			{ID: "G7.7", Title: "A lost server's workspaces resume elsewhere from their last save", Proves: "Losing a server loses at most the work since the last save.", Milestone: E5, Needs: []Need{NeedInProcess}},
