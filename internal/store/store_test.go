@@ -106,10 +106,10 @@ func TestUpgradeMarksOlderKeysLegacy(t *testing.T) {
 	if !old.Legacy || fresh.Legacy {
 		t.Fatalf("legacy: old %v, new %v; want true, false", old.Legacy, fresh.Legacy)
 	}
-	if err := st.PutPolicy(ctx, Policy{Subject: "default", JSON: `{"hosts":["*"]}`, UpdatedAt: time.Now()}); err != nil {
+	if err := st.PutPolicyDoc(ctx, PolicyDoc{JSON: `{"version":1}`, SHA256: "abc", AppliedBy: "operator", Source: "api", AppliedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := st.GetPolicy(ctx, "default"); err != nil || p.JSON != `{"hosts":["*"]}` {
+	if p, err := st.GetPolicyDoc(ctx); err != nil || p.JSON != `{"version":1}` || p.Source != "api" {
 		t.Fatalf("policy back: %+v %v", p, err)
 	}
 }

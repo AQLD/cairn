@@ -208,14 +208,17 @@ CREATE TABLE credentials (
 	PRIMARY KEY (user, name)
 );
 `,
-	// 15: policies (what a key's workspaces may be given), per key, user or
-	// the engine's default; keys made before policies existed are marked so
-	// they keep working as they did until an admin sets one
+	// 15: the policy a platform team applied (one document: what each key's
+	// and user's workspaces may be given); keys made before policies existed
+	// are marked so they keep working as they did until it names them
 	`
-CREATE TABLE policies (
-	subject    TEXT PRIMARY KEY,
-	policy     TEXT NOT NULL,
-	updated_at INTEGER NOT NULL
+CREATE TABLE policy (
+	id         INTEGER PRIMARY KEY CHECK (id = 1),
+	doc        TEXT NOT NULL,
+	sha256     TEXT NOT NULL,
+	applied_by TEXT NOT NULL,
+	source     TEXT NOT NULL,
+	applied_at INTEGER NOT NULL
 );
 ALTER TABLE api_keys ADD COLUMN legacy INTEGER NOT NULL DEFAULT 0;
 UPDATE api_keys SET legacy = 1;
@@ -908,64 +911,35 @@ func (s *Store) keys(ctx context.Context, rest string, args ...any) ([]APIKey, e
 	return out, rows.Err()
 }
 
-// Policy is a policy as stored: its subject ("key:ID", "user:NAME" or
-// "default") and its JSON, which the engine reads.
-type Policy struct {
-	Subject   string
+// PolicyDoc is the applied policy document as stored: its canonical JSON,
+// which the engine reads, and who applied it from where.
+type PolicyDoc struct {
 	JSON      string
-	UpdatedAt time.Time
+	SHA256    string
+	AppliedBy string
+	Source    string
+	AppliedAt time.Time
 }
 
-// PutPolicy sets a subject's policy, replacing any it had.
-func (s *Store) PutPolicy(ctx context.Context, p Policy) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO policies (subject, policy, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT (subject) DO UPDATE SET policy = excluded.policy, updated_at = excluded.updated_at`,
-		p.Subject, p.JSON, p.UpdatedAt.UnixNano())
+// PutPolicyDoc replaces the applied policy.
+func (s *Store) PutPolicyDoc(ctx context.Context, p PolicyDoc) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO policy (id, doc, sha256, applied_by, source, applied_at) VALUES (1, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET doc = excluded.doc, sha256 = excluded.sha256, applied_by = excluded.applied_by,
+		source = excluded.source, applied_at = excluded.applied_at`,
+		p.JSON, p.SHA256, p.AppliedBy, p.Source, p.AppliedAt.UnixNano())
 	return err
 }
 
-// GetPolicy returns a subject's policy, or ErrNotFound.
-func (s *Store) GetPolicy(ctx context.Context, subject string) (Policy, error) {
-	var p Policy
+// GetPolicyDoc returns the applied policy, or ErrNotFound before any.
+func (s *Store) GetPolicyDoc(ctx context.Context) (PolicyDoc, error) {
+	var p PolicyDoc
 	var at int64
-	err := s.db.QueryRowContext(ctx, `SELECT subject, policy, updated_at FROM policies WHERE subject = ?`, subject).Scan(&p.Subject, &p.JSON, &at)
+	err := s.db.QueryRowContext(ctx, `SELECT doc, sha256, applied_by, source, applied_at FROM policy WHERE id = 1`).Scan(&p.JSON, &p.SHA256, &p.AppliedBy, &p.Source, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Policy{}, ErrNotFound
+		return PolicyDoc{}, ErrNotFound
 	}
-	p.UpdatedAt = time.Unix(0, at)
+	p.AppliedAt = time.Unix(0, at)
 	return p, err
-}
-
-// ListPolicies returns every policy, by subject.
-func (s *Store) ListPolicies(ctx context.Context) ([]Policy, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT subject, policy, updated_at FROM policies ORDER BY subject`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Policy
-	for rows.Next() {
-		var p Policy
-		var at int64
-		if err := rows.Scan(&p.Subject, &p.JSON, &at); err != nil {
-			return nil, err
-		}
-		p.UpdatedAt = time.Unix(0, at)
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// DeletePolicy removes a subject's policy, or says ErrNotFound.
-func (s *Store) DeletePolicy(ctx context.Context, subject string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM policies WHERE subject = ?`, subject)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // Credential is one of a user's credentials: where its value is kept (Ref,

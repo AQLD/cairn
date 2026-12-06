@@ -1,97 +1,120 @@
-# Policies: what a key may give the workspaces it makes
+# Policy: the platform team grants access, in a file kept in git
 
-Status: G5.14.1–5 built. G5.14.6 (changing a workspace's MCP servers) follows with `PUT /v1/workspaces/{id}/mcp` (G5.11.7).
+Status: G5.14.1–5 and G5.14.7–9 built. G5.14.6 (changing a workspace's MCP servers is checked) follows with `PUT /v1/workspaces/{id}/mcp` (G5.11.7).
 
 ## The problem
 
-A workspace's reach is set by whoever creates it: its allow-list (`egress`, G5.4), its MCP servers and their tools (G5.11), the secrets and credentials it may use (G5.9, G5.13), and whether it may run Docker. Until now any write key could set all of them. An employee's agent holding its own key could make a workspace with `"network": true` and no allow-list (the whole internet, and every internal host the server can reach), declare any MCP server with `"tools": ["*"]`, name any secret, or ask for `--docker`. The platform team decided nothing: the agent did.
+A workspace's reach is set when it is made: its allow-list (`egress`, G5.4), its MCP servers and their tools (G5.11), the secrets and credentials it may use (G5.9, G5.13), whether it may run Docker, and its limits. Until now any write key could set all of them. An employee's agent holding its own key could make a workspace with `"network": true` and no allow-list (the whole internet, and every internal host the server reaches), declare any MCP server with `"tools": ["*"]`, name any credential, or ask for `--docker`. The agent decided, not the platform team.
 
 ## The design
 
-An **admin** attaches a **policy** to a key, to a company user, or to the engine as its default. A policy is an allow-list of what workspaces may be given:
+The platform team keeps **one policy file in git** and applies it. It says, for each key and each company user, what their workspaces may be given. **The applied file is the only way to grant access.** A request, a CLI flag or an SDK call can ask for less than it allows, never more.
 
-```json
-{
-  "hosts":   ["pypi.org", "*.corp.example", "10.20.0.0/16"],
-  "mcp":     [{"url": "https://tickets.corp.example/mcp", "tools": ["search_tickets", "get_ticket"]}],
-  "secrets": ["GITHUB_TOKEN"],
-  "docker":  false
-}
+```yaml
+# agents.yaml
+version: 1
+
+default:                       # every key with no entry of its own
+  hosts: [pypi.org, files.pythonhosted.org]
+  limits: {cpus: 2, memory_mb: 4096, disk_mb: 10240, run_hours: 8}
+
+users:                         # every key acting for this user, together with the key's own entry or the default
+  alice@corp.example:
+    hosts: [github.com, "*.githubusercontent.com"]
+    mcp:
+      - url: https://tickets.corp.example/mcp
+        tools: [search_tickets, get_ticket]
+    credentials: [GITHUB_TOKEN, TICKETS_TOKEN]
+    limits: {cpus: 4, memory_mb: 8192}
+
+keys:                          # by the key's name or ID
+  ci-runner:
+    hosts: ["*"]
+    docker: true
 ```
 
 | Field | A workspace may | `"*"` means |
 | --- | --- | --- |
-| `hosts` | put on its allow-list only entries these cover: the same name, a name under a `*.` wildcard, an address or range inside a range | any entry, and a network with no allow-list at all (the open network needs `"*"`) |
+| `hosts` | put on its allow-list only entries these cover: the same name, a name under a `*.` wildcard, an address or range inside a range | any entry, and a network with no allow-list (the open network needs `"*"`) |
 | `mcp` | declare a server only at a listed `url`, and only tools on that grant's list | as a url: any server; as a tool: any tool, including declaring `"tools": ["*"]` |
-| `secrets` | use these secrets and credentials (an MCP server's `secret` included) | any |
+| `credentials` | use these secrets and users' credentials, by name (an MCP server's `secret` included) | any |
 | `docker` | ask for Docker inside the workspace | — |
+| `limits` | have at most `cpus`, `memory_mb`, `disk_mb` and `run_hours` (run-time quota); a request naming none gets these | — |
 
-A missing or empty list allows none of it. A workspace with network on and no allow-list, MCP servers or secrets reaches the open network, so it needs `"hosts": ["*"]`; with MCP servers and no allow-list it reaches only those servers and needs no host.
+A missing or empty list allows none of it. With MCP servers and no allow-list, a workspace reaches only those servers and needs no host.
 
-### Which policy applies
+### Which entries apply
 
 For a request made with a key:
 
-1. the key's own policy if it has one, else the engine's default policy if one is set, else the built-in rule (below);
-2. **and**, when the workspace is for a user who has a policy (`user` on the workspace, whichever key names it), that user's policy too.
+1. the key's entry (by ID, else by name), else `default`, else the built-in rule (below);
+2. **and**, when the workspace is for a user who has an entry, that entry too, whichever key names the user: their own key, the company app making a workspace for them, a copy of their save.
 
-Both must allow everything the workspace is given. A user's policy follows the employee: their own key, the company app making a workspace for them, and a copy of their save are all held to it.
+Every entry that applies must allow everything the workspace is given. Limits a request leaves out are filled with the smallest the entries allow.
 
-The operator's token and admin keys are not checked: they are the ones who set policies.
+The operator's token and admin keys are not held to the policy: they are the ones who apply it.
+
+### Applying
+
+```sh
+cairn apply -f agents.yaml          # shows the diff, asks, applies
+cairn apply -f agents.yaml --diff   # the diff only
+cairn apply -f agents.yaml --yes    # in CI, after review in git
+cairn policy                        # what is in force, as YAML, and who applied it
+```
+
+- **A diff before every change**, one line per grant: `+ users[alice@corp.example].hosts: github.com`, `- keys[ci-runner].docker: true`. Without a terminal, `cairn apply` changes nothing unless given `--yes`.
+- **Re-applying the same file changes nothing**: the document is compared in a canonical form (lists sorted, duplicates dropped), so the same grants in another order are the same policy. Nothing is written and nothing is recorded.
+- **Every apply is in the audit** as `policy_apply`: who applied it (the key, `operator`, or `file:PATH`), from where (`api` or the file), the document's SHA-256, the previous one, and the diff.
+- **No lost updates.** `cairn apply` sends the SHA-256 its diff was made against; if someone applied in between, the apply is a `conflict` and shows the new diff when run again.
+- **A misspelt field is an error**, not a grant that silently does nothing (`dockr: true` is refused).
+- Only admins reach `/v1/policy`. A write, read or own key gets `forbidden`, for reading as for applying.
+
+### On Kubernetes: a ConfigMap the chart installs
+
+```sh
+helm upgrade --install cairn oci://ghcr.io/aqld/charts/cairn --set-file policy=agents.yaml
+```
+
+The chart turns the file into a ConfigMap (`<release>-cairn-policy`, as JSON), mounts it into the engine and starts it with `--policy-file`. The engine applies the file at start, and again within seconds of the mount changing (about a minute after `helm upgrade`, as the kubelet updates it), recording each apply as `file:/etc/cairn/policy/policy.json`. While it reads a file, **the API refuses to apply** (`conflict`): the file in git, through the chart, is the only way. A file that is invalid at start stops the engine (keys must not run unlimited by accident); one that becomes invalid later is logged and audited, and the policy in force stays.
+
+`cairnd --policy-file` works the same way outside Kubernetes, with a JSON file.
 
 ### Built-in rule, and what changes for existing installs
 
-- Keys created by this release or later, with no policy of their own and no default set: no Docker and no `"*"` tools. Everything else is as before.
-- Keys that existed before the upgrade keep working exactly as before until an admin gives them (or the engine) a policy. The upgrade marks them so (state migration 15); `cairn policy ls` shows them.
-- To lock an install down, set a default policy (`cairn policy set --default …`): from then on every key without its own policy is held to it, older keys included.
+- Keys made by this release or later, with no entry and no `default`: no Docker and no `"*"` tools; everything else as before.
+- Keys that existed before the upgrade keep working exactly as before until the policy names them or sets a `default` (state migration 15 marks them; `cairn policy` lists them).
+- Applying a policy with a `default` holds every key without its own entry, old ones included.
 
 ### What is checked
 
-| Operation | Checked against the caller's policy |
+| Operation | Checked |
 | --- | --- |
-| create | the request: allow-list, open network, MCP servers and tools, secrets, Docker |
-| copy | the source workspace's settings, which every copy gets: a key cannot copy its way into a workspace it could not have made |
+| create | the request: allow-list, open network, MCP servers and tools, credentials, Docker, limits |
+| copy | the source workspace's settings, which every copy gets: no key copies its way into a workspace it could not have made |
 | resume with adopt | the adopted workspace's settings from its save |
 | changing a workspace's MCP servers | the new list (G5.14.6, with G5.11.7) |
-| resume (rewind) of a workspace this engine knows | not checked: it changes no setting, and declarations belong to the workspace, not its saves |
+| resume (rewind) of a workspace this engine knows | not checked: it changes no setting |
 
-A refusal is `403 forbidden` and names what was refused and which policy refused it (`key key_…`, `user alice@corp`, `default`, `built-in`). It is recorded in the audit as `policy_refused`, with the key, the operation and what was asked; the workspace is never made.
-
-### A key cannot widen its own policy
-
-Policies are set only through `/v1/policies`, which needs admin, like keys, secrets and credentials. A write or read key gets `forbidden` there, for its own policy as for any other. Copy and adopt are checked so that a key cannot get, through someone else's save, settings it could not ask for.
-
-## API and CLI
-
-```
-PUT    /v1/policies          {"for": "key:key_…" | "user:alice@corp" | "default", "policy": {…}}
-GET    /v1/policies          every policy, and the keys still on the pre-upgrade rule
-DELETE /v1/policies?for=…    the subject falls back to the next rule
-```
-
-```sh
-cairn policy set --key key_… --host pypi.org --host '*.corp.example' \
-    --mcp https://tickets.corp.example/mcp=search_tickets,get_ticket --secret GITHUB_TOKEN
-cairn policy set --user alice@corp …     # follows alice whichever key acts for her
-cairn policy set --default …             # every key without its own
-cairn policy ls
-cairn policy rm --key key_…
-```
+A refusal is `403 forbidden`, naming what was refused and which entry refused it, and is in the audit as `policy_refused` with the key and the operation. Nothing is made.
 
 ## What this does not cover
 
-- **What a host does once reached.** A policy bounds where workspaces may connect; what an internal service lets that connection do is the service's own authorization (and the MCP gateway's tool list for MCP).
-- **Limits and quotas.** CPU, memory, disk and run time stay per request and per key quota.
+- **What a host does once reached.** The policy bounds where workspaces connect; what an internal service lets that connection do is its own authorization (and the MCP gateway's tool list for MCP).
+- **Workspaces made before a policy narrows.** The policy is checked when a workspace gets its settings. Narrowing it does not change workspaces already made: list them by user or key and re-create them.
 - **Templates.** Any template the engine has may be used; templates are added by admins only.
-- **Running workspaces when a policy narrows.** A policy is checked when a workspace is given its settings. Narrowing a policy does not change workspaces already made; delete or re-create them (listing workspaces by user or key finds them).
+- **Which people may apply.** Admin keys can. Who holds an admin key, and the review the file gets in git before CI applies it, are the company's process.
 
 ## Scenarios (G5.14)
 
 | ID | Proves |
 | --- | --- |
-| G5.14.1 | A key's workspaces get only the hosts, MCP servers, tools, secrets and Docker its policy grants; anything else is refused with `forbidden`, naming what and which policy, and is in the audit. |
-| G5.14.2 | A user's policy holds for every key acting for that user, together with the key's own. |
-| G5.14.3 | Copy and adopt are checked: a key cannot copy or adopt a workspace whose settings its policy does not grant. |
-| G5.14.4 | New keys without a policy get no Docker and no `"*"` tools; a default policy holds every key without its own. |
-| G5.14.5 | A key cannot change any policy, its own included; only admins can. |
-| G5.14.6 | Changing a workspace's MCP servers is checked against the policy (with G5.11.7). |
+| G5.14.1 | A key's workspaces get only the hosts, MCP servers, tools, credentials and Docker its entry grants; anything else is `forbidden`, named, and audited. |
+| G5.14.2 | A user's entry holds for every key acting for that user. |
+| G5.14.3 | Copy and adopt are checked like create. |
+| G5.14.4 | New keys without an entry get no Docker and no `"*"` tools; older keys are listed and unchanged until a `default` holds them. |
+| G5.14.5 | No key can apply or read the policy; admin keys can, and are not held to it. |
+| G5.14.6 | Changing a workspace's MCP servers is checked (with G5.11.7). |
+| G5.14.7 | Limits come from the policy; `cairn create --cpus/--memory/--disk/--network` cannot go past it. |
+| G5.14.8 | `cairn apply` shows the diff, records who applied what, and the same file (even reordered) changes nothing; a stale apply is a conflict. |
+| G5.14.9 | With a policy file, the API cannot apply; a changed file is applied and recorded as the file's; an invalid one leaves the policy in force. |

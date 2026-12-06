@@ -1,0 +1,31 @@
+# What each employee's agent may reach. Keep this file in git, review changes
+# like code, and apply it:
+#   cairn apply -f agents.yaml            (diff, then apply)
+#   helm upgrade ... --set-file policy=agents.yaml   (Kubernetes)
+# Requests can only ask for less than this allows. docs/design/policy.md
+version: 1
+
+# Every key with no entry of its own.
+default:
+  hosts: [pypi.org, files.pythonhosted.org, registry.npmjs.org]
+  limits: {cpus: 2, memory_mb: 4096, disk_mb: 10240, run_hours: 8}
+
+# Each employee: whichever key acts for them (their agent's own key, or the
+# company app's) is held to their entry as well.
+users:
+  alice@corp.example:
+    hosts: [pypi.org, github.com, "*.githubusercontent.com"]
+    mcp:
+      - url: https://tickets.corp.example/mcp
+        tools: [search_tickets, get_ticket]
+    credentials: [GITHUB_TOKEN, TICKETS_TOKEN]
+    limits: {cpus: 4, memory_mb: 8192, disk_mb: 20480, run_hours: 8}
+
+# Keys by name (or ID).
+keys:
+  company-app:
+    hosts: [pypi.org, github.com, "*.githubusercontent.com"]
+    mcp:
+      - url: https://tickets.corp.example/mcp
+        tools: [search_tickets, get_ticket]
+    credentials: [GITHUB_TOKEN, TICKETS_TOKEN]

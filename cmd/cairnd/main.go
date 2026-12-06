@@ -48,6 +48,7 @@ func run() error {
 	tlsCert := flag.String("tls-cert", os.Getenv("CAIRN_TLS_CERT"), "serve the API over HTTPS with this certificate (PEM, chain included; reloaded when it changes; env CAIRN_TLS_CERT)")
 	secretsKey := flag.String("secrets-key", os.Getenv("CAIRN_SECRETS_KEY_FILE"), "file holding the 32-byte key that seals secrets (openssl rand -hex 32); keep it outside --data; without it secrets are refused (env CAIRN_SECRETS_KEY_FILE)")
 	tlsKey := flag.String("tls-key", os.Getenv("CAIRN_TLS_KEY"), "private key for --tls-cert (PEM; env CAIRN_TLS_KEY)")
+	policyFile := flag.String("policy-file", os.Getenv("CAIRN_POLICY_FILE"), "the policy document (JSON) this engine enforces: what each key's and user's workspaces may be given; read at start and whenever it changes, and the API then cannot apply one (the Helm chart mounts it from its ConfigMap; elsewhere use cairn apply; env CAIRN_POLICY_FILE)")
 	previewURL := flag.String("preview-url", os.Getenv("CAIRN_PREVIEW_URL"), "where preview links point: http(s)://*.DOMAIN[:PORT], a wildcard DNS name (and certificate) reaching this engine, * standing for each preview (default http://*.localhost on the API's port, which works on this machine only; env CAIRN_PREVIEW_URL)")
 	retention := flag.Duration("retention", engine.DefaultRetention, "how long deleted saves can be undeleted before they are purged")
 	credTTL := flag.Duration("credentials-ttl", 30*time.Second, "how long a user's credential fetched from its backend is reused; a rotation applies within this")
@@ -176,7 +177,7 @@ func run() error {
 	} else {
 		log.Info("users' credentials", "backends", strings.Join(backends, ", "))
 	}
-	eng, err := engine.Open(ctx, engine.Config{Credentials: credSources, AuditStream: stream, SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL})
+	eng, err := engine.Open(ctx, engine.Config{Credentials: credSources, AuditStream: stream, SecretsKey: sealKey, DataDir: *data, Runtime: r, Logger: log, Retention: *retention, KeepSaves: offIfZero(*keepSaves), KeepSavesFor: time.Duration(offIfZero(int(*keepSavesFor))), DefaultTemplate: *defaultTemplate, DiskMB: *diskMB, NoDiskImages: !*diskImages, DiskReserve: reserveBytes(*diskReserveMB), Warm: warmPool(*warm), SharedTemplates: *sharedTemplates, MaxCommands: *maxCommands, MaxOps: *maxOps, RestoreState: *restoreState, Objects: objects, DefaultRunQuota: *runQuota, LeaseTTL: *leaseTTL, PolicyFile: *policyFile})
 	if err != nil {
 		return err
 	}

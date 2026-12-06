@@ -161,7 +161,7 @@ func allowed(scope string, r *http.Request) bool {
 		return true
 	}
 	p := r.URL.Path
-	if strings.HasPrefix(p, "/v1/keys") || strings.HasPrefix(p, "/v1/secrets") || strings.HasPrefix(p, "/v1/credentials") || strings.HasPrefix(p, "/v1/policies") || p == "/v1/audit" || p == "/v1/diagnostics" {
+	if strings.HasPrefix(p, "/v1/keys") || strings.HasPrefix(p, "/v1/secrets") || strings.HasPrefix(p, "/v1/credentials") || strings.HasPrefix(p, "/v1/policy") || p == "/v1/audit" || p == "/v1/diagnostics" {
 		return false
 	}
 	// a terminal changes things however it starts (a GET, for the WebSocket)
@@ -226,9 +226,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /v1/secrets/{name}", s.deleteSecret)
 	s.mux.HandleFunc("PUT /v1/credentials/{name}", s.setCredential)
 	s.mux.HandleFunc("GET /v1/credentials", s.listCredentials)
-	s.mux.HandleFunc("PUT /v1/policies", s.setPolicy)
-	s.mux.HandleFunc("GET /v1/policies", s.listPolicies)
-	s.mux.HandleFunc("DELETE /v1/policies", s.deletePolicy)
+	s.mux.HandleFunc("GET /v1/policy", s.getPolicy)
+	s.mux.HandleFunc("POST /v1/policy/apply", s.applyPolicy)
 	s.mux.HandleFunc("DELETE /v1/credentials/{name}", s.deleteCredential)
 	s.mux.HandleFunc("GET /v1/audit", s.audit)
 	s.mux.HandleFunc("GET /audit", s.servePage)
@@ -681,18 +680,12 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Policies: what the workspaces a key makes may be given (admin only;
-// docs/design/policy.md). The subject is in the body or query: user IDs can
-// hold any character.
-func (s *Server) setPolicy(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		For    string        `json:"for"`
-		Policy engine.Policy `json:"policy"`
-	}
-	if !s.decode(w, r, &req) {
-		return
-	}
-	p, err := s.eng.SetPolicy(r.Context(), req.For, req.Policy)
+// The policy: the one document saying what the workspaces each key and
+// user may be given (admin only; docs/design/policy.md). Applying is the only
+// way to grant access; a dry run returns the diff, and base makes the apply
+// conditional on the policy the diff was made against.
+func (s *Server) getPolicy(w http.ResponseWriter, r *http.Request) {
+	p, err := s.eng.Policy(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -700,21 +693,21 @@ func (s *Server) setPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-func (s *Server) listPolicies(w http.ResponseWriter, r *http.Request) {
-	list, err := s.eng.ListPolicies(r.Context())
+func (s *Server) applyPolicy(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Document engine.PolicyDocument `json:"document"`
+		DryRun   bool                  `json:"dry_run"`
+		Base     string                `json:"base"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	res, err := s.eng.ApplyPolicy(r.Context(), req.Document, req.DryRun, req.Base)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) deletePolicy(w http.ResponseWriter, r *http.Request) {
-	if err := s.eng.DeletePolicy(r.Context(), r.URL.Query().Get("for")); err != nil {
-		s.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, res)
 }
 
 // API keys: the token appears once, in the answer that creates the key.

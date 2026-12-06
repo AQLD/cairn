@@ -933,60 +933,78 @@ type MCPServer struct {
 	Secret string   `json:"secret,omitempty"`
 }
 
-// Policy is what the workspaces a key makes may be given: allow-list
-// entries, MCP servers and their tools, secrets, Docker. Empty lists allow
-// nothing; "*" allows anything (docs/design/policy.md).
+// PolicyDocument is what a platform team keeps in git and applies: what the
+// workspaces each key and each company user may be given
+// (docs/design/policy.md). The applied document is the only way to grant
+// access; requests can only ask for less.
+type PolicyDocument struct {
+	Version int               `json:"version" yaml:"version"`
+	Default *Policy           `json:"default,omitempty" yaml:"default,omitempty"`
+	Users   map[string]Policy `json:"users,omitempty" yaml:"users,omitempty"`
+	Keys    map[string]Policy `json:"keys,omitempty" yaml:"keys,omitempty"` // by key name or ID
+}
+
+// Policy is one entry: empty lists allow nothing; "*" allows anything (in
+// Hosts, also a network with no allow-list).
 type Policy struct {
-	Hosts   []string   `json:"hosts"`
-	MCP     []MCPGrant `json:"mcp"`
-	Secrets []string   `json:"secrets"`
-	Docker  bool       `json:"docker"`
+	Hosts       []string      `json:"hosts,omitempty" yaml:"hosts,omitempty"`
+	MCP         []MCPGrant    `json:"mcp,omitempty" yaml:"mcp,omitempty"`
+	Credentials []string      `json:"credentials,omitempty" yaml:"credentials,omitempty"`
+	Docker      bool          `json:"docker,omitempty" yaml:"docker,omitempty"`
+	Limits      *PolicyLimits `json:"limits,omitempty" yaml:"limits,omitempty"`
 }
 
 // MCPGrant is an MCP server workspaces may declare (URL "*": any) and the
 // tools they may list for it ("*": any, and declaring "*").
 type MCPGrant struct {
-	URL   string   `json:"url"`
-	Tools []string `json:"tools"`
+	URL   string   `json:"url" yaml:"url"`
+	Tools []string `json:"tools" yaml:"tools"`
 }
 
-// PolicyEntry is a policy and whom it is for: "key:ID", "user:NAME" or
-// "default".
-type PolicyEntry struct {
-	For       string `json:"for"`
-	Policy    Policy `json:"policy"`
-	UpdatedAt string `json:"updated_at"`
+// PolicyLimits are the most a workspace may have; a request naming none
+// gets these.
+type PolicyLimits struct {
+	CPUs     float64 `json:"cpus,omitempty" yaml:"cpus,omitempty"`
+	MemoryMB int64   `json:"memory_mb,omitempty" yaml:"memory_mb,omitempty"`
+	DiskMB   int64   `json:"disk_mb,omitempty" yaml:"disk_mb,omitempty"`
+	RunHours float64 `json:"run_hours,omitempty" yaml:"run_hours,omitempty"`
 }
 
-// Policies is every policy, and the keys made before policies existed that
-// no policy holds yet.
-type Policies struct {
-	Policies   []PolicyEntry `json:"policies"`
-	LegacyKeys []string      `json:"legacy_keys"`
+// AppliedPolicy is the policy in force and who applied it.
+type AppliedPolicy struct {
+	Document   *PolicyDocument `json:"document"`
+	SHA256     string          `json:"sha256,omitempty"`
+	AppliedBy  string          `json:"applied_by,omitempty"`
+	AppliedAt  *time.Time      `json:"applied_at,omitempty"`
+	Source     string          `json:"source,omitempty"`
+	LegacyKeys []string        `json:"legacy_keys"`
 }
 
-// Policy subjects.
-func KeyPolicy(id string) string    { return "key:" + id }
-func UserPolicy(user string) string { return "user:" + user }
-
-const DefaultPolicy = "default"
-
-// SetPolicy gives a key, a user or the engine's default a policy, replacing
-// any it had. Needs an admin token: no key can change a policy, its own
-// included.
-func (c *Client) SetPolicy(ctx context.Context, subject string, p Policy) (*PolicyEntry, error) {
-	var out PolicyEntry
-	return &out, c.do(ctx, http.MethodPut, "/v1/policies", map[string]any{"for": subject, "policy": p}, &out)
+// ApplyResult is what an apply changed, or would change.
+type ApplyResult struct {
+	Changed bool     `json:"changed"`
+	Diff    []string `json:"diff"`
+	SHA256  string   `json:"sha256"`
+	Applied bool     `json:"applied"`
 }
 
-// ListPolicies lists every policy (admin).
-func (c *Client) ListPolicies(ctx context.Context) (*Policies, error) {
-	var out Policies
-	return &out, c.do(ctx, http.MethodGet, "/v1/policies", nil, &out)
+// Policy returns the policy in force (admin).
+func (c *Client) Policy(ctx context.Context) (*AppliedPolicy, error) {
+	var out AppliedPolicy
+	return &out, c.do(ctx, http.MethodGet, "/v1/policy", nil, &out)
 }
 
-// DeletePolicy removes a policy (admin); its subject falls back to the next
-// rule.
-func (c *Client) DeletePolicy(ctx context.Context, subject string) error {
-	return c.do(ctx, http.MethodDelete, "/v1/policies?for="+url.QueryEscape(subject), nil, nil)
+// DiffPolicy says what applying doc would change, without changing anything
+// (admin).
+func (c *Client) DiffPolicy(ctx context.Context, doc PolicyDocument) (*ApplyResult, error) {
+	var out ApplyResult
+	return &out, c.do(ctx, http.MethodPost, "/v1/policy/apply", map[string]any{"document": doc, "dry_run": true}, &out)
+}
+
+// ApplyPolicy makes doc the policy in force (admin). base, if set, is the
+// SHA-256 a diff was made against: if someone applied since, it is a
+// conflict. Applying the policy in force changes nothing.
+func (c *Client) ApplyPolicy(ctx context.Context, doc PolicyDocument, base string) (*ApplyResult, error) {
+	var out ApplyResult
+	return &out, c.do(ctx, http.MethodPost, "/v1/policy/apply", map[string]any{"document": doc, "base": base}, &out)
 }

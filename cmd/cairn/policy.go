@@ -1,127 +1,125 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
-	"text/tabwriter"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/AQLD/cairn/client"
 )
 
-const policyUsage = "usage: cairn policy set (--key ID | --user U | --default) [--host H]... [--mcp URL=TOOL,TOOL]... [--secret NAME]... [--docker] | policy ls | policy rm (--key ID | --user U | --default)"
+// The policy (docs/design/policy.md): a platform team keeps one file in git
+// saying what each key's and user's workspaces may be given, and applies it.
 
-// cmdPolicy: what the workspaces a key makes may be given (admin only;
-// docs/design/policy.md).
-func cmdPolicy(ctx context.Context, c *client.Client, args []string) (int, error) {
-	if len(args) == 0 {
-		return 2, errors.New(policyUsage)
+const applyUsage = "usage: cairn apply -f FILE [--diff] [--yes]"
+
+// readPolicyFile reads a policy document, YAML or JSON (YAML's subset).
+// Unknown fields are refused: a misspelt grant must not pass as no grant.
+func readPolicyFile(path string) (client.PolicyDocument, error) {
+	var b []byte
+	var err error
+	if path == "-" {
+		b, err = io.ReadAll(os.Stdin)
+	} else {
+		b, err = os.ReadFile(path)
 	}
-	fs := flag.NewFlagSet("policy "+args[0], flag.ContinueOnError)
-	key := fs.String("key", "", "the key the policy is for")
-	user := fs.String("user", "", "the company user the policy is for, whichever key acts for them")
-	def := fs.Bool("default", false, "the engine's default, for every key without its own policy")
-	var hosts, mcps, secrets stringList
-	fs.Var(&hosts, "host", "an allow-list entry workspaces may use (a name, *.domain, an IPv4 address or range; * for any, the open network included); repeat")
-	fs.Var(&mcps, "mcp", "an MCP server workspaces may declare and its tools: URL=TOOL,TOOL (URL * for any server, TOOL * for any tool); repeat")
-	fs.Var(&secrets, "secret", "a secret or credential workspaces may use (* for any); repeat")
-	docker := fs.Bool("docker", false, "workspaces may run Docker")
-	subject := func() (string, error) {
-		n := 0
-		s := ""
-		if *key != "" {
-			n, s = n+1, client.KeyPolicy(*key)
-		}
-		if *user != "" {
-			n, s = n+1, client.UserPolicy(*user)
-		}
-		if *def {
-			n, s = n+1, client.DefaultPolicy
-		}
-		if n != 1 {
-			return "", errors.New("name exactly one of --key, --user or --default")
-		}
-		return s, nil
+	if err != nil {
+		return client.PolicyDocument{}, err
 	}
-	switch args[0] {
-	case "set":
-		if err := fs.Parse(args[1:]); err != nil {
-			return 2, err
-		}
-		s, err := subject()
-		if err != nil {
-			return 2, err
-		}
-		p := client.Policy{Hosts: hosts, Secrets: secrets, Docker: *docker}
-		for _, m := range mcps {
-			url, tools, ok := strings.Cut(m, "=")
-			if !ok || url == "" {
-				return 2, fmt.Errorf("--mcp %q: want URL=TOOL,TOOL", m)
-			}
-			g := client.MCPGrant{URL: url, Tools: []string{}}
-			for _, t := range strings.Split(tools, ",") {
-				if t = strings.TrimSpace(t); t != "" {
-					g.Tools = append(g.Tools, t)
-				}
-			}
-			p.MCP = append(p.MCP, g)
-		}
-		got, err := c.SetPolicy(ctx, s, p)
-		if err != nil {
-			return 1, err
-		}
-		printPolicy(os.Stdout, *got)
-	case "ls":
-		if len(args) != 1 {
-			return 2, errors.New(policyUsage)
-		}
-		list, err := c.ListPolicies(ctx)
-		if err != nil {
-			return 1, err
-		}
-		for _, p := range list.Policies {
-			printPolicy(os.Stdout, p)
-		}
-		if len(list.LegacyKeys) > 0 {
-			fmt.Printf("not limited (made before policies; set a default or their own to limit them): %s\n", strings.Join(list.LegacyKeys, ", "))
-		}
-	case "rm":
-		if err := fs.Parse(args[1:]); err != nil {
-			return 2, err
-		}
-		s, err := subject()
-		if err != nil {
-			return 2, err
-		}
-		if err := c.DeletePolicy(ctx, s); err != nil {
-			return 1, err
-		}
-	default:
-		return 2, errors.New(policyUsage)
+	var doc client.PolicyDocument
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
+		return client.PolicyDocument{}, fmt.Errorf("%s: %w", path, err)
 	}
+	return doc, nil
+}
+
+// cmdApply shows what the file changes, then applies it once confirmed (or
+// with --yes, for CI). The same file again changes nothing.
+func cmdApply(ctx context.Context, c *client.Client, args []string) (int, error) {
+	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
+	file := fs.String("f", "", "the policy file (YAML or JSON; - for stdin)")
+	only := fs.Bool("diff", false, "show what would change, change nothing")
+	yes := fs.Bool("yes", false, "apply without asking (CI)")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	if *file == "" || fs.NArg() != 0 {
+		return 2, errors.New(applyUsage)
+	}
+	doc, err := readPolicyFile(*file)
+	if err != nil {
+		return 1, err
+	}
+	cur, err := c.Policy(ctx)
+	if err != nil {
+		return 1, err
+	}
+	d, err := c.DiffPolicy(ctx, doc)
+	if err != nil {
+		return 1, err
+	}
+	if !d.Changed {
+		fmt.Printf("no changes: the policy in force is already %.12s\n", d.SHA256)
+		return 0, nil
+	}
+	for _, l := range d.Diff {
+		fmt.Println(l)
+	}
+	if len(d.Diff) == 0 {
+		fmt.Println("(same grants, written differently)")
+	}
+	if *only {
+		return 0, nil
+	}
+	if !*yes {
+		if st, err := os.Stdin.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+			return 1, errors.New("not applied: confirm on a terminal, or pass --yes")
+		}
+		fmt.Print("apply? [y/N] ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			return 1, errors.New("not applied")
+		}
+	}
+	res, err := c.ApplyPolicy(ctx, doc, cur.SHA256)
+	if err != nil {
+		return 1, err
+	}
+	fmt.Printf("applied %.12s (%d change(s)); recorded in the audit\n", res.SHA256, len(res.Diff))
 	return 0, nil
 }
 
-func printPolicy(w *os.File, p client.PolicyEntry) {
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	none := func(l []string) string {
-		if len(l) == 0 {
-			return "(none)"
+// cmdPolicy prints the policy in force, as YAML to keep in git.
+func cmdPolicy(ctx context.Context, c *client.Client, args []string) (int, error) {
+	if len(args) != 0 {
+		return 2, errors.New("usage: cairn policy   (change it with: cairn apply -f FILE)")
+	}
+	p, err := c.Policy(ctx)
+	if err != nil {
+		return 1, err
+	}
+	if p.Document == nil {
+		fmt.Println("# no policy applied: keys made before policies are not limited; newer keys get no Docker and no \"*\" tools")
+	} else {
+		fmt.Printf("# %.12s applied by %s from %s at %s\n", p.SHA256, p.AppliedBy, p.Source, p.AppliedAt.Local().Format("2006-01-02 15:04:05"))
+		out, err := yaml.Marshal(p.Document)
+		if err != nil {
+			return 1, err
 		}
-		return strings.Join(l, ", ")
+		os.Stdout.Write(out)
 	}
-	fmt.Fprintf(tw, "%s\n", p.For)
-	fmt.Fprintf(tw, "  hosts\t%s\n", none(p.Policy.Hosts))
-	if len(p.Policy.MCP) == 0 {
-		fmt.Fprintf(tw, "  mcp\t(none)\n")
+	if len(p.LegacyKeys) > 0 {
+		fmt.Printf("# not limited (made before policies; give them an entry or set a default): %s\n", strings.Join(p.LegacyKeys, ", "))
 	}
-	for _, g := range p.Policy.MCP {
-		fmt.Fprintf(tw, "  mcp\t%s: %s\n", g.URL, none(g.Tools))
-	}
-	fmt.Fprintf(tw, "  secrets\t%s\n", none(p.Policy.Secrets))
-	fmt.Fprintf(tw, "  docker\t%v\n", p.Policy.Docker)
-	tw.Flush()
+	return 0, nil
 }
