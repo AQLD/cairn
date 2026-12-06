@@ -46,6 +46,9 @@ type Capabilities struct {
 	SharedTemplates bool `json:"shared_templates"`
 	// Terminal: a command can run on an interactive terminal (ExecRequest.TTY).
 	Terminal bool `json:"terminal"`
+	// Preview: the engine can open a connection to a port inside a
+	// workspace (Connector), for preview links.
+	Preview bool `json:"preview"`
 	// Docker: a workspace can be given what a Docker daemon needs inside it
 	// (Spec.Docker) without that reaching the host.
 	Docker bool `json:"docker"`

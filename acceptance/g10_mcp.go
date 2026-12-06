@@ -195,6 +195,13 @@ func init() {
 		}
 
 		ws := firstMatch(e, wsIDPattern, m.ok("workspace_create", map[string]any{"name": "mcp-agent"}))
+		if e.Info.Capabilities.Preview {
+			// a server started for the user comes with a link to open it
+			out := m.ok("exec", map[string]any{"command": "sleep 60", "background": true, "preview": 8123})
+			if !strings.Contains(out, "Preview of port 8123") || !strings.Contains(out, ".localhost") || !strings.Contains(out, "cairn_preview=") {
+				e.T.Errorf("exec with preview gives the link: %q", out)
+			}
+		}
 		m.ok("write_file", map[string]any{"path": "app/state.txt", "content": "one"})
 		Equal(e, "read back", m.ok("read_file", map[string]any{"path": "app/state.txt"}), "one")
 		out := m.ok("exec", map[string]any{"command": "cat app/state.txt; echo; echo to-stderr >&2"})

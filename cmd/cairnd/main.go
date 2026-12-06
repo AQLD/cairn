@@ -48,6 +48,7 @@ func run() error {
 	tlsCert := flag.String("tls-cert", os.Getenv("CAIRN_TLS_CERT"), "serve the API over HTTPS with this certificate (PEM, chain included; reloaded when it changes; env CAIRN_TLS_CERT)")
 	secretsKey := flag.String("secrets-key", os.Getenv("CAIRN_SECRETS_KEY_FILE"), "file holding the 32-byte key that seals secrets (openssl rand -hex 32); keep it outside --data; without it secrets are refused (env CAIRN_SECRETS_KEY_FILE)")
 	tlsKey := flag.String("tls-key", os.Getenv("CAIRN_TLS_KEY"), "private key for --tls-cert (PEM; env CAIRN_TLS_KEY)")
+	previewURL := flag.String("preview-url", os.Getenv("CAIRN_PREVIEW_URL"), "where preview links point: http(s)://*.DOMAIN[:PORT], a wildcard DNS name (and certificate) reaching this engine, * standing for each preview (default http://*.localhost on the API's port, which works on this machine only; env CAIRN_PREVIEW_URL)")
 	retention := flag.Duration("retention", engine.DefaultRetention, "how long deleted saves can be undeleted before they are purged")
 	credTTL := flag.Duration("credentials-ttl", 30*time.Second, "how long a user's credential fetched from its backend is reused; a rotation applies within this")
 	credentialsDir := flag.String("credentials-dir", "", "a folder of users' credentials as files, for file:// references (default "+defaultCredentialsDir+" if it exists); anything that keeps secrets as files works: Vault Agent, secrets-store CSI drivers, systemd credentials")
@@ -279,6 +280,9 @@ func run() error {
 	}
 
 	handler := api.New(eng, log, *token)
+	if err := handler.SetPreviewURL(*previewURL); err != nil {
+		return err
+	}
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           handler,

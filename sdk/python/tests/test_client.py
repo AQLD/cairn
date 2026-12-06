@@ -458,6 +458,36 @@ class TestSaves(EngineTest):
         self.assertEqual(ws.run("echo", "awake"), "awake\n")
 
 
+class TestPreview(EngineTest):
+    def test_a_preview_link_opens_a_port_in_the_workspace(self):
+        ws = self.workspace("preview")
+        if not self.info.capabilities.preview:
+            with self.assertRaises(cairn.UnsupportedByRuntime):
+                ws.preview(8000)
+            return
+        port = _free_port()
+        ws.write_file("index.html", "hello from the workspace")
+        ws.exec(f"nohup python3 -m http.server {port} --bind 127.0.0.1 >/dev/null 2>&1 &")
+        p = ws.preview(port, ttl=3600)
+        self.assertEqual((p.workspace, p.port), (ws.id, port))
+        url = urllib.parse.urlsplit(p.url)
+        self.assertTrue(url.hostname.endswith(".localhost"), p.url)
+        # a browser resolves *.localhost itself; here, reach the engine and
+        # name the preview's host
+        engine = urllib.parse.urlsplit(Engine.endpoint)
+        import http.client
+        for _ in range(50):
+            conn = http.client.HTTPConnection(engine.hostname, engine.port, timeout=10)
+            conn.request("GET", "/index.html", headers={"Host": url.netloc, "Cookie": "cairn_preview=" + urllib.parse.parse_qs(url.query)["cairn_preview"][0]})
+            resp = conn.getresponse()
+            body = resp.read().decode()
+            conn.close()
+            if resp.status != 502:  # the server may still be starting
+                break
+            time.sleep(0.2)
+        self.assertEqual((resp.status, body), (200, "hello from the workspace"))
+
+
 class TestSessions(EngineTest):
     def test_state_carries_over_or_sessions_are_refused(self):
         ws = self.workspace("session")

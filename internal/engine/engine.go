@@ -197,8 +197,10 @@ type Engine struct {
 	warmMu          sync.Mutex           // guards warm.gen
 	locks           map[string]*wsLock   // per workspace
 	activity        map[string]time.Time // last use per workspace, for pausing idle ones
-	ops             chan struct{}        // slots for heavy operations
-	running         sync.Map             // workspace/session -> struct{}: sessions running a cell
+	previewMu       sync.Mutex
+	previewK        []byte        // signs preview links (preview.go)
+	ops             chan struct{} // slots for heavy operations
+	running         sync.Map      // workspace/session -> struct{}: sessions running a cell
 
 	uploadKick   chan struct{}      // wakes the uploader
 	stopUploads  context.CancelFunc // ends it
@@ -865,8 +867,7 @@ func (e *Engine) adopt(ctx context.Context, saveID, id string, m *save.Manifest,
 // kept, so it can still be copied from.
 func (e *Engine) deleteWorkspace(ctx context.Context, id string) error {
 	l := e.lock(id)
-	l.cancelCommands() // deleting ends whatever runs; it does not wait for it
-	l.Lock()
+	l.lockNow() // deleting ends whatever runs; it does not wait for it
 	defer l.Unlock()
 	w, err := e.liveWorkspace(ctx, id)
 	if err != nil {

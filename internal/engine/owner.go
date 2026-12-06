@@ -207,8 +207,7 @@ func (e *Engine) renewOwners(ctx context.Context) {
 func (e *Engine) fence(ctx context.Context, id string, o *ownerRecord) {
 	e.movedTo.Store(id, o.Engine)
 	l := e.lock(id)
-	l.cancelCommands()
-	l.Lock()
+	l.lockNow()
 	defer l.Unlock()
 	w, err := e.store.GetWorkspace(ctx, id)
 	if err != nil || w.State == store.Moved || w.State.Hidden() {

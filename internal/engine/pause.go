@@ -305,8 +305,7 @@ func (e *Engine) PauseAll(ctx context.Context) (paused, failed int) {
 			}
 			defer func() { <-sem }()
 			l := e.lock(id)
-			l.cancelCommands()
-			l.Lock()
+			l.lockNow()
 			err := e.pauseLocked(ctx, id, "shutdown")
 			l.Unlock()
 			mu.Lock()

@@ -102,6 +102,7 @@ type Capabilities struct {
 	NetworkControl      bool `json:"network_control"`
 	PersistentProcesses bool `json:"persistent_processes"`
 	Terminal            bool `json:"terminal"`
+	Preview             bool `json:"preview"`          // preview links reach a workspace's ports (CreatePreview)
 	Docker              bool `json:"docker"`           // a Docker daemon can run inside a workspace (CreateWorkspace.Docker)
 	SharedTemplates     bool `json:"shared_templates"` // workspaces share their template's files read-only
 }
@@ -350,6 +351,24 @@ func (c *Client) GetWorkspace(ctx context.Context, id string) (*Workspace, error
 func (c *Client) PauseWorkspace(ctx context.Context, id string) (*Workspace, error) {
 	var out Workspace
 	return &out, c.do(ctx, http.MethodPost, "/v1/workspaces/"+url.PathEscape(id)+"/pause", nil, &out)
+}
+
+// Preview is a link that opens a port inside a workspace in a browser,
+// without an API key, until it expires.
+type Preview struct {
+	Workspace string    `json:"workspace"`
+	Port      int       `json:"port"`
+	Expires   time.Time `json:"expires"`
+	URL       string    `json:"url"`
+}
+
+// CreatePreview makes a link to port inside a workspace, valid for ttl (0:
+// the engine's default, 8 hours; at most 7 days). Whoever holds the link can
+// open that port until then, so hand it only to whom should see the app.
+func (c *Client) CreatePreview(ctx context.Context, id string, port int, ttl time.Duration) (*Preview, error) {
+	var out Preview
+	in := map[string]int{"port": port, "ttl_seconds": int(ttl / time.Second)}
+	return &out, c.do(ctx, http.MethodPost, "/v1/workspaces/"+url.PathEscape(id)+"/previews", in, &out)
 }
 
 func (c *Client) DeleteWorkspace(ctx context.Context, id string) error {
