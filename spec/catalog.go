@@ -475,6 +475,7 @@ var Catalog = []Scenario{
 					{ID: "G10.18.1", Title: "exec and save take a workspace's name", Proves: "`cairn exec demo` and `cairn save demo` act on the workspace named demo, as its ID does.", Milestone: E3},
 					{ID: "G10.18.2", Title: "A name two workspaces share is refused, listing both", Proves: "With two workspaces named twin, `cairn exec twin` fails and lists both IDs instead of picking one.", Milestone: E3},
 				}},
+			{ID: "G10.19", Title: "The JavaScript and TypeScript SDK drives the API", Proves: "Agents written in JavaScript or TypeScript (Node 18+, Bun, Deno) get workspaces, commands with streamed output, files, saves, rewinds, copies, sessions, the activity log, keys, secrets and preview links from a client with no dependencies, with typed errors and safe retries.", Milestone: E4, Needs: []Need{NeedNode}},
 			{ID: "G10.16", Title: "The engine reports what its data really uses on disk, per workspace", Proves: "Allocated bytes, not apparent sizes (a sparse 10 GB workspace that stores 30 MB counts as 30 MB), per workspace largest first, plus saves, templates and the space left, so `cairn status` and `cairn doctor` can warn before the disk fills and name leftover copies (dogfooding used 31 GB in an evening).", Milestone: E3},
 		},
 	},

@@ -36,6 +36,7 @@ lint:
 # The Python SDK's tests, against a cairnd they build and start (host runtime).
 sdk-test:
 	python3 -W error -m unittest discover -s sdk/python/tests
+	node --test sdk/typescript/test/client.test.js
 
 # Regenerate the test plan from the scenario catalog. Commit the result.
 plan:
