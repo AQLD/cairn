@@ -43,6 +43,7 @@ On create, and changed later with `PUT /v1/workspaces/{id}/mcp` (`cairn set-mcp 
 
 Only requests whose host and path match a declared `url` are read as MCP; everything else is handled as today.
 
+0. **Only a POST carries a message.** GET and DELETE are forwarded without a body; any other method is refused. A key that differs only by case from one the gateway reads is refused, and the request forwarded is rewritten from what was checked.
 1. **Read the request.** A POST body is JSON-RPC: one object or a batch array. A body that isn't valid JSON-RPC, or is over 4 MiB, is refused (fail closed): the gateway never forwards what it couldn't check.
 2. **Check each message.**
    - `tools/call`: `params.name` must be on the server's `tools` list. If not, the proxy answers that message itself with a JSON-RPC error (`-32001`, "tool not allowed in this workspace") and does not forward it. A batch with a refused message is answered whole by the proxy and nothing in it is forwarded (the others get `-32002`, "not sent"): simpler to reason about than splitting a batch, and agents rarely batch.
