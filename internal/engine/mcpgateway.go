@@ -70,6 +70,47 @@ func validateMCP(servers []MCPServer) error {
 	return nil
 }
 
+// canonicalRPC rewrites a request as the gateway reads it, so that what is
+// checked is what the server gets: a key repeated is kept once, and a key
+// that differs from one the gateway reads only by case is refused (Go would
+// match it; the server may not).
+func canonicalRPC(body []byte) ([]byte, error) {
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	var v any
+	if err := d.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, fmt.Errorf("more than one JSON value")
+	}
+	exact := func(o any, keys ...string) error {
+		m, _ := o.(map[string]any)
+		for k := range m {
+			for _, want := range keys {
+				if k != want && strings.EqualFold(k, want) {
+					return fmt.Errorf("key %q looks like %q", k, want)
+				}
+			}
+		}
+		return nil
+	}
+	msgs, batch := v.([]any)
+	if !batch {
+		msgs = []any{v}
+	}
+	for _, m := range msgs {
+		if err := exact(m, "jsonrpc", "id", "method", "params"); err != nil {
+			return nil, err
+		}
+		o, _ := m.(map[string]any)
+		if err := exact(o["params"], "name", "arguments"); err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(v)
+}
+
 // mcpServerFor is the declared server a request goes to, or nil: same
 // scheme, host and port, and a path at or under the server's.
 func (p *proxy) mcpServerFor(scheme, target, path string) *MCPServer {
@@ -154,7 +195,10 @@ func allowedMethod(m string) bool {
 // saw, whether a tools/list is asked (its answer must be filtered), and, if
 // any message is refused, the JSON-RPC answer to send instead of forwarding.
 func checkMCP(s *MCPServer, body []byte) (calls []mcpCall, lists bool, refusal []byte, err error) {
-	trimmed := bytes.TrimSpace(body)
+	trimmed, err := canonicalRPC(body)
+	if err != nil {
+		return nil, false, nil, fmt.Errorf("not a JSON-RPC message: %v", err)
+	}
 	batch := len(trimmed) > 0 && trimmed[0] == '['
 	var msgs []rpcMessage
 	if batch {
@@ -303,6 +347,15 @@ func (p *proxy) mcpForward(w http.ResponseWriter, r *http.Request, out *http.Req
 	start := time.Now()
 	var calls []mcpCall
 	lists := false
+	// only a POST is read: nothing else may carry a message past the checks
+	if r.Method != http.MethodPost {
+		if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+			p.noteMCP(r, s, nil, "refused", "method "+r.Method, time.Since(start))
+			http.Error(w, "cairn proxy: "+r.Method+" is not allowed on an MCP server", http.StatusMethodNotAllowed)
+			return
+		}
+		out.Body, out.ContentLength = http.NoBody, 0
+	}
 	if r.Method == http.MethodPost {
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxMCPBody+1))
 		if err != nil || len(body) > maxMCPBody {
@@ -334,6 +387,10 @@ func (p *proxy) mcpForward(w http.ResponseWriter, r *http.Request, out *http.Req
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(refusal)
+			return
+		}
+		if body, err = canonicalRPC(body); err != nil {
+			http.Error(w, "cairn proxy: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 		out.Body = io.NopCloser(bytes.NewReader(body))
