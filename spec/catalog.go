@@ -301,6 +301,7 @@ var Catalog = []Scenario{
 					{ID: "G6.12.10", Title: "A base used within the last hour is kept even when nothing refers to it", Proves: "A base an old template was imported with, used by a workspace created just now that is then deleted along with the template, survives garbage collection for the grace period after that use (the window a workspace or save has between starting to use a base and recording it), then goes.", Milestone: E3, Needs: []Need{NeedInProcess}},
 					{ID: "G6.12.11", Title: "A base in object storage goes when no save there needs it", Proves: "Once no manifest in the bucket names a base (another engine's saves count; this engine's database does not), it is removed after the grace period; a base another engine's save names stays; a base uploaded for a save whose manifest has not arrived is kept through the grace period.", Milestone: E2, Needs: []Need{NeedInProcess}},
 				}},
+			{ID: "G6.13", Title: "Memory comes back whole while a restore loads it in the background", Proves: "A process holding 192 MiB of random bytes and a zeroed region with one marked page keeps verifying them, byte for byte, after a full save and resume, a full save taken right after that resume (keep running, while memory may still be loading), and a pause and wake; its process is never replaced.", Milestone: E2, Needs: []Need{NeedFullSave, NeedInProcess}},
 		},
 	},
 	{

@@ -78,6 +78,7 @@ jobs:
           # one-off failure (an internal error) can be understood from this run
           sudo env "PATH=$PATH" CAIRN_TEST_LEAKS=fail CAIRN_TEST_PARALLEL=4 CAIRN_TEST_ENGINE_LOG=1 \
             CAIRN_PREVIOUS_CAIRND="$RUNNER_TEMP/previous-bin/cairnd" CAIRN_PREVIOUS_INIT="$RUNNER_TEMP/previous-bin/cairn-init" \
+            CAIRN_RUNSC_PREVIOUS="$(. deploy/versions.env; set -- $RUNSC_KEEP; [ -n "${1:-}" ] && echo /opt/gvisor/$1/runsc)" \
             devenv/accept-runsc.sh "$PWD" -v -timeout 35m -parallel 4 -run "TestEndGoals/G($pick)_" 2>&1 | tee accept.log
       - name: Summary
         if: always()

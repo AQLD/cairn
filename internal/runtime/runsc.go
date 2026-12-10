@@ -573,9 +573,24 @@ func (r *Runsc) Stop(ctx context.Context, spec Spec) error {
 	return nil
 }
 
+// How checkpoints are written and read back, set explicitly so every
+// installed release behaves the same (newer ones default to these):
+//   - uncompressed: restores need it to load pages in the background, and
+//     compression neither shrinks random memory nor saves time;
+//   - committed pages that are all zeros left out: smaller images, faster
+//     saves and restores, less memory after a restore;
+//   - a restore returns once the kernel's state is back and loads pages
+//     behind the running workspace, the ones it touches first. The image is
+//     open by then, so removing the save (a pause's, once awake) is safe.
+var (
+	checkpointFlags = []string{"--compression=none", "--exclude-committed-zero-pages"}
+	restoreFlags    = []string{"--background"}
+)
+
 // Checkpoint writes memory and processes into dir; the sandbox stops.
 func (r *Runsc) Checkpoint(ctx context.Context, spec Spec, dir string) error {
-	if err := r.run(ctx, spec, "checkpoint", "--image-path", dir, containerID(spec)); err != nil {
+	args := append([]string{"checkpoint"}, checkpointFlags...)
+	if err := r.run(ctx, spec, append(args, "--image-path", dir, containerID(spec))...); err != nil {
 		return err
 	}
 	_ = r.run(ctx, spec, "delete", "--force", containerID(spec))
@@ -590,7 +605,8 @@ func (r *Runsc) CheckpointFrozen(ctx context.Context, spec Spec, dir string) err
 	if err := r.run(ctx, spec, "pause", containerID(spec)); err != nil {
 		return err
 	}
-	if err := r.run(ctx, spec, "checkpoint", "--leave-running", "--image-path", dir, containerID(spec)); err != nil {
+	args := append([]string{"checkpoint", "--leave-running"}, checkpointFlags...)
+	if err := r.run(ctx, spec, append(args, "--image-path", dir, containerID(spec))...); err != nil {
 		_ = r.Thaw(ctx, spec)
 		return err
 	}
@@ -651,7 +667,8 @@ func (r *Runsc) Restore(ctx context.Context, spec Spec, dir string) error {
 	if err := r.netUp(spec); err != nil {
 		return err
 	}
-	if err := r.detached(ctx, spec, "restore", "--detach", "--image-path", dir, "--bundle", bundleDir(spec), containerID(spec)); err != nil {
+	args := append([]string{"restore", "--detach"}, restoreFlags...)
+	if err := r.detached(ctx, spec, append(args, "--image-path", dir, "--bundle", bundleDir(spec), containerID(spec))...); err != nil {
 		return RestoreRefusal(err)
 	}
 	return nil

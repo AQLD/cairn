@@ -8,7 +8,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | --- | --- | --- | --- |
 | E0 | 4 | 0 | 1 |
 | E1 | 67 | 0 | 4 |
-| E2 | 39 | 1 | 1 |
+| E2 | 40 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
 | E4 | 104 | 1 | 1 |
 | E5 | 3 | 2 | 0 |
@@ -343,6 +343,7 @@ Every save either restores exactly or is refused with a clear error. Gate: **E2*
   - ✅ **G6.12.9** A base's index is never trusted unchecked · E3 · needs in_process
   - ✅ **G6.12.10** A base used within the last hour is kept even when nothing refers to it · E3 · needs in_process
   - ✅ **G6.12.11** A base in object storage goes when no save there needs it · E2 · needs in_process
+- ✅ **G6.13** Memory comes back whole while a restore loads it in the background · E2 · needs full_save, in_process
 
 ## G7 The engine survives crashes and lost servers
 
