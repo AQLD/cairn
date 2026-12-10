@@ -10,7 +10,7 @@ Every end goal Cairn must meet, broken down into the scenarios that prove it. A 
 | E1 | 67 | 0 | 4 |
 | E2 | 40 | 1 | 1 |
 | E3 | 149 | 2 | 2 |
-| E4 | 104 | 1 | 1 |
+| E4 | 105 | 1 | 1 |
 | E5 | 3 | 2 | 0 |
 | later | 0 | 2 | 0 |
 
@@ -398,6 +398,7 @@ Untrusted, even hostile, code stays inside its workspace. Gate: **E4**.
 - ✅ **G8.6** Cloud metadata and the host network are unreachable · E4 · needs network_control
 - ✅ **G8.7** Host files and processes are invisible · E4 · needs isolation
 - ✅ **G8.8** Folder archives cannot reach outside the workspace · E1
+- ✅ **G8.9** Workspaces cannot reach each other over the network · E4 · needs network_control, in_process
 
 ## G9 Fast and cheap enough to run
 

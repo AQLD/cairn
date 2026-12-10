@@ -1101,10 +1101,13 @@ func shortHash(s string, n int) string {
 }
 
 // subnet returns the /30 for a workspace: host side .1, workspace side .2.
+// workspaceNet holds every workspace's link (subnet).
+const workspaceNet = "10.200.0.0/16"
+
 func subnet(spec Spec) (hostIP, wsIP string) {
 	h := fnv.New32a()
 	h.Write([]byte(spec.ID))
-	slot := h.Sum32()%16000 + 1 // 16000 slots of 4 addresses in 10.200.0.0/16
+	slot := h.Sum32()%16000 + 1 // 16000 slots of 4 addresses in workspaceNet
 	base := slot * 4
 	a, b := byte(base>>8), byte(base)
 	return fmt.Sprintf("10.200.%d.%d", a, b+1), fmt.Sprintf("10.200.%d.%d", a, b+2)
@@ -1292,9 +1295,12 @@ func (r *Runsc) guardLocked(spec Spec) (*egressGuard, error) {
 }
 
 // blockRules keep a workspace away from cloud metadata services (credentials
-// for the host's cloud account live there) and from the host itself.
+// for the host's cloud account live there), from the host itself, and from
+// every other workspace on it (they share workspaceNet; an allow-list naming
+// a private range that holds it opens none of them).
 func blockRules(hostIf string) [][]string {
 	return [][]string{
+		{"FORWARD", "-i", hostIf, "-d", workspaceNet, "-j", "DROP"},         // other workspaces
 		{"FORWARD", "-i", hostIf, "-d", "169.254.0.0/16", "-j", "DROP"},     // AWS, GCP, Azure, Oracle, DigitalOcean...
 		{"FORWARD", "-i", hostIf, "-d", "100.100.100.200/32", "-j", "DROP"}, // Alibaba Cloud
 		{"INPUT", "-i", hostIf, "-j", "DROP"},                               // the host is not reachable

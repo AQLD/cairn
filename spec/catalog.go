@@ -368,6 +368,7 @@ var Catalog = []Scenario{
 			{ID: "G8.6", Title: "Cloud metadata and the host network are unreachable", Proves: "Credentials on the host cannot be stolen over the network.", Milestone: E4, Needs: []Need{NeedNetworkControl}},
 			{ID: "G8.7", Title: "Host files and processes are invisible", Proves: "The sandbox boundary holds.", Milestone: E4, Needs: []Need{NeedIsolation}},
 			{ID: "G8.8", Title: "Folder archives cannot reach outside the workspace", Proves: "A pushed archive with climbing, absolute or link-escaping paths is refused without touching the host, and pulling a folder through a planted symlink never reads host files.", Milestone: E1},
+			{ID: "G8.9", Title: "Workspaces cannot reach each other over the network", Proves: "A workspace with the network on, with or without an allow-list, cannot connect to a port another workspace on the same server listens on (it can still reach the internet).", Milestone: E4, Needs: []Need{NeedNetworkControl, NeedInProcess}},
 		},
 	},
 	{

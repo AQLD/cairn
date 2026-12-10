@@ -470,3 +470,35 @@ except OSError:
 		e.T.Fatalf("metadata block must precede the workspace's accept rule:\n%s", rules)
 	}
 }
+
+func init() {
+	register("G8.9", func(e *Env) {
+		target, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "target", Network: true})
+		e.Must(err)
+		background(e, target.ID, "exec python3 -m http.server 8000")
+		addr := workspaceIP(e, target.ID)
+		probe := `python3 -c "
+import socket, time
+for _ in range(20):
+    try:
+        socket.create_connection(('` + addr + `', 8000), timeout=3); print('reachable'); break
+    except ConnectionRefusedError:
+        time.sleep(0.25)
+    except OSError:
+        print('unreachable'); break"`
+		// the server is up: it answers on the workspace's own address
+		Equal(e, "the target's server, from inside it", e.Sh(target.ID, probe), "reachable\n")
+
+		open, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "neighbour", Network: true})
+		e.Must(err)
+		Equal(e, "another workspace, open network", e.Sh(open.ID, probe), "unreachable\n")
+		Equal(e, "the internet, open network", e.Sh(open.ID, probeInternet), "reachable\n")
+
+		// an allow-list naming a private range that holds the workspaces'
+		// addresses still does not open them
+		listed, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "internal", Network: true, Egress: []string{"10.0.0.0/8", "1.1.1.1"}})
+		e.Must(err)
+		Equal(e, "another workspace, allow-list with 10.0.0.0/8", e.Sh(listed.ID, probe), "unreachable\n")
+		Equal(e, "an allowed address", e.Sh(listed.ID, probeInternet), "reachable\n")
+	})
+}

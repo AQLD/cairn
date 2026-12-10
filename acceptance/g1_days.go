@@ -3,6 +3,8 @@ package acceptance
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -141,19 +143,22 @@ func init() {
 	})
 }
 
-// outsideServer holds every connection open, sending "ping" once /tmp/send
+// outsideServer holds every connection open, sending "ping" once DIR/send
 // exists: a server out on the network that goes quiet for a while. Killed,
-// it forgets its connections at once (as one that timed them out has).
-const outsideServer = `nohup python3 -c "
-import os, socket, struct, threading, time
+// it forgets its connections at once (as one that timed them out has). It
+// runs on the host, in the test's outside network (newEgressNet): workspaces
+// cannot reach each other (G8.9).
+const outsideServer = `
+import os, socket, struct, sys, threading, time
+addr, d = sys.argv[1], sys.argv[2]
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(('0.0.0.0', 9100)); s.listen()
-open('/tmp/server.pid', 'w').write(str(os.getpid()))
+s.bind((addr, 9100)); s.listen()
+open(d + '/ready', 'w').write('1')
 def hold(c):
     # closed by a reset, not a FIN its stack would keep resending: once the
     # server goes, it has forgotten the connection
     c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
-    while not os.path.exists('/tmp/send'):
+    while not os.path.exists(d + '/send'):
         time.sleep(0.1)
     try:
         c.sendall(b'ping')
@@ -163,7 +168,28 @@ def hold(c):
 while True:
     c, _ = s.accept()
     threading.Thread(target=hold, args=(c,), daemon=True).start()
-" >/dev/null 2>&1 &`
+`
+
+// startOutside starts outsideServer in the outside network's namespace and
+// returns once it listens; stop kills it.
+func startOutside(e *Env, n *egressNet, dir string) (stop func()) {
+	e.T.Helper()
+	os.Remove(filepath.Join(dir, "ready"))
+	srv := exec.Command("ip", "netns", "exec", n.ns, "python3", "-c", outsideServer, n.allowedIP, dir)
+	e.Must(srv.Start())
+	stop = func() { _ = srv.Process.Kill(); _ = srv.Wait() }
+	e.T.Cleanup(stop)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+			return stop
+		}
+		if time.Now().After(deadline) {
+			e.T.Fatal("the outside server did not start")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 // blockedClient connects to the server and waits for data, writing how the
 // wait ended (data, eof or the error) to /tmp/conn.result.
@@ -189,13 +215,12 @@ func workspaceIP(e *Env, ws string) string {
 
 func init() {
 	register("G1.8.3", func(e *Env) {
-		srvWS, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "outside", Network: true})
-		e.Must(err)
-		e.Sh(srvWS.ID, outsideServer)
-		addr := workspaceIP(e, srvWS.ID)
+		outside := newEgressNet(e)
+		dir := e.T.TempDir()
+		stop := startOutside(e, outside, dir)
+		addr := outside.allowedIP
 		ws, err := e.C.CreateWorkspace(e.Ctx, client.CreateWorkspace{Name: "days-conn", Network: true})
 		e.Must(err)
-		time.Sleep(500 * time.Millisecond) // the server is listening
 		e.Sh(ws.ID, blockedClient(addr))
 		deadline := time.Now().Add(15 * time.Second)
 		for {
@@ -213,8 +238,8 @@ func init() {
 		// connection is open only on its side
 		sv, err := e.C.Save(e.Ctx, ws.ID, client.FullSave)
 		e.Must(err)
-		e.Sh(srvWS.ID, "kill -9 $(cat /tmp/server.pid); sleep 1")
-		e.Sh(srvWS.ID, outsideServer) // back, without the old connection
+		stop()
+		startOutside(e, outside, dir) // back, without the old connection
 		time.Sleep(pauseFor())
 		_, err = e.C.Resume(e.Ctx, sv.ID)
 		e.Must(err)
